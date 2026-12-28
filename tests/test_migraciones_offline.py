@@ -50,9 +50,11 @@ def test_el_evento_guarda_el_original_y_el_vigente_como_jsonb():
     assert "UNIQUE (empresa_id, aviso_id_bora, ordinal)" in bloque
 
 
-def test_las_migraciones_se_encadenan_0001_0002():
+def test_las_migraciones_se_encadenan():
     sql = _sql("esquema_x")
     assert sql.index("Running upgrade  -> 0001") < sql.index("Running upgrade 0001 -> 0002")
+    assert sql.index("Running upgrade 0001 -> 0002") < sql.index("Running upgrade 0002 -> 0003")
+    assert "ck_ficha_sincronizacion" in sql
 
 
 def test_otro_schema_no_deja_rastros_del_anterior():

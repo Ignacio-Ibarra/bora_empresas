@@ -19,6 +19,15 @@
             {% if hasta %}<a href="/empresa/{{ empresa.empresa_id }}" class="text-blue-700 hover:underline">Hoy</a>{% endif %}
         </form>
     </div>
+    {% if ficha.sincronizacion == "desactualizada" %}
+    {% set d = ficha.sincronizacion_detalle or {} %}
+    <div class="mb-3 rounded border border-amber-300 bg-amber-50 text-amber-900 text-sm px-3 py-2">
+        <strong>Ficha desactualizada:</strong> el parseo de los avisos cambió desde que se calculó.
+        {% if d.cambiados %}Cambiaron: {{ d.cambiados | join(", ") }}. {% endif %}
+        {% if d.ausentes %}Ya no llegan: {{ d.ausentes | join(", ") }}. {% endif %}
+        {% if d.a_revisar %}<strong>Revisar las correcciones manuales de {{ d.a_revisar | join(", ") }}.</strong>{% endif %}
+    </div>
+    {% endif %}
     <p class="text-xs text-gray-500 mb-2">{{ ficha.avisos_usados }} de {{ ficha.avisos_total }} avisos usados · calculada {{ ficha.calculada_en.strftime("%d/%m/%Y %H:%M") }}</p>
     <pre class="text-sm whitespace-pre-wrap font-sans text-gray-800">{{ texto_a_fecha if hasta else ficha.texto }}</pre>
     {% if ficha.advertencias %}

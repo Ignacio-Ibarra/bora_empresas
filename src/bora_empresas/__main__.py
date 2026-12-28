@@ -33,8 +33,8 @@ def _check_db(dsn: str) -> int:
     return 0
 
 
-def _cargar_ejemplo(dsn: str, schema: str, quitar: bool) -> int:
-    from bora_empresas.ejemplo import cargar_ejemplo, quitar_ejemplo
+def _cargar_ejemplo(dsn: str, schema: str, quitar: bool, simular_cambio: bool = False) -> int:
+    from bora_empresas.ejemplo import avisos_parseados, cargar_ejemplo, quitar_ejemplo
 
     engine = crear_engine(dsn, schema)
     with engine.begin() as conn:
@@ -43,6 +43,11 @@ def _cargar_ejemplo(dsn: str, schema: str, quitar: bool) -> int:
             print("Empresa de ejemplo borrada.")
             return 0
         empresa_id, r = cargar_ejemplo(conn)
+        if simular_cambio:
+            from bora_empresas import sincronizacion
+
+            sincronizacion.registrar(conn, empresa_id, avisos_parseados(cambiar="EJ-0002"))
+            print("Simulado: cambió el parseo de EJ-0002 (la ficha figura desactualizada).")
     print(f"Empresa de ejemplo cargada (id {empresa_id}): {r.personas} personas, {r.eventos} eventos, {r.avisos_usados} de {r.avisos_total} avisos usados.")
     return 0
 
@@ -54,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("migrar", help="aplica las migraciones de Alembic al schema configurado")
     ejemplo = sub.add_parser("cargar-ejemplo", help="carga (o con --quitar, borra) una empresa SINTÉTICA para ver la web app")
     ejemplo.add_argument("--quitar", action="store_true")
+    ejemplo.add_argument("--simular-cambio", action="store_true", help="además, simula que cambió el parseo de un aviso (ficha desactualizada)")
     web = sub.add_parser("web", help="levanta la web app (BORA_EMPRESAS_DSN)")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8001)
@@ -66,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando == "check-db":
         return _check_db(settings.dsn)
     if args.comando == "cargar-ejemplo":
-        return _cargar_ejemplo(settings.dsn, settings.schema_name, args.quitar)
+        return _cargar_ejemplo(settings.dsn, settings.schema_name, args.quitar, args.simular_cambio)
     if args.comando == "web":
         import uvicorn
 

@@ -126,7 +126,8 @@ def guardar_ficha(conn: Connection, empresa_id: int, estado: Any, avisos_usados:
             """
             insert into ficha_vigente (empresa_id, calculada_en, avisos_usados, avisos_total, huella_entrada, ficha, texto, advertencias)
             values (:e, now(), :u, :t, :h, cast(:f as jsonb), :x, :adv)
-            on conflict (empresa_id) do update set calculada_en = now(), avisos_usados = excluded.avisos_usados,
+            on conflict (empresa_id) do update set sincronizacion = 'al_dia', sincronizacion_detalle = null, sincronizada_en = null,
+                calculada_en = now(), avisos_usados = excluded.avisos_usados,
                 avisos_total = excluded.avisos_total, huella_entrada = excluded.huella_entrada, ficha = excluded.ficha,
                 texto = excluded.texto, advertencias = excluded.advertencias
             """

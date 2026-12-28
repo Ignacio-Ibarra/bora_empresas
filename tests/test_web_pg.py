@@ -63,3 +63,16 @@ def test_la_ficha_a_una_fecha_anterior_no_muestra_los_cambios_posteriores(client
 def test_fecha_mal_escrita_da_400(cliente):
     c, empresa_id = cliente
     assert c.get(f"/empresa/{empresa_id}", params={"hasta": "ayer"}).status_code == 400
+
+
+def test_la_web_avisa_si_la_ficha_esta_desactualizada(cliente, pg_dsn, pg_schema):
+    from bora_empresas import sincronizacion
+    from bora_empresas.ejemplo import avisos_parseados
+
+    c, empresa_id = cliente
+    assert "Ficha desactualizada" not in c.get(f"/empresa/{empresa_id}").text
+    engine = crear_engine(pg_dsn, pg_schema)
+    with engine.begin() as conn:
+        sincronizacion.registrar(conn, empresa_id, avisos_parseados(cambiar="EJ-0002"))
+    engine.dispose()
+    assert "Ficha desactualizada" in c.get(f"/empresa/{empresa_id}").text and "EJ-0002" in c.get(f"/empresa/{empresa_id}").text

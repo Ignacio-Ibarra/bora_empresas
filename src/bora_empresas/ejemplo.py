@@ -33,6 +33,11 @@ AVISOS = [  # (aviso, fecha de publicación, tipo, parseo)
 ]
 
 
+def avisos_parseados(cambiar: str | None = None) -> list[AvisoParseado]:
+    """Los avisos de ejemplo tal como llegarían del parseo; con `cambiar`, ese aviso llega con otro hash."""
+    return [AvisoParseado(a, f, t, p, "otro-hash" if a == cambiar else f"ejemplo-{a}") for a, f, t, p in AVISOS]
+
+
 def quitar_ejemplo(conn: Connection) -> None:
     fila = conn.execute(text("select empresa_id from empresa where cuit = :c"), {"c": CUIT_EJEMPLO}).first()
     if fila is None:
@@ -55,5 +60,4 @@ def cargar_ejemplo(conn: Connection) -> tuple[int, ResultadoConsolidacion]:
             text("insert into empresa_aviso (aviso_id_bora, empresa_id, fecha_publicado, tipo, estado) values (:a, :e, :f, :t, 'ok')"),
             {"a": aviso, "e": empresa_id, "f": fecha, "t": tipo},
         )
-    parseados = [AvisoParseado(a, f, t, p, f"ejemplo-{a}") for a, f, t, p in AVISOS]
-    return empresa_id, consolidar_y_guardar(conn, empresa_id, parseados)
+    return empresa_id, consolidar_y_guardar(conn, empresa_id, avisos_parseados())
