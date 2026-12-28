@@ -7,7 +7,7 @@ import datetime as dt
 
 import pytest
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 
 pytestmark = pytest.mark.pg
 
@@ -42,7 +42,9 @@ def test_varias_empresas_pueden_no_tener_cuit(conn):
 
 @pytest.mark.parametrize("cuit", ["123", "3070000001A", "307000000180"])
 def test_rechaza_un_cuit_mal_formado(conn, cuit):
-    with pytest.raises(IntegrityError):
+    # Corto o con letras: lo frena el CHECK (IntegrityError). De 12 dígitos: lo frena antes el largo de la columna
+    # (DataError). En los dos casos la base no lo guarda.
+    with pytest.raises((IntegrityError, DataError)):
         _empresa(conn, cuit=cuit)
 
 
