@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Corregir evento · BORA Empresas{% endblock %}
+{% block content %}
+<a href="/empresa/{{ ev.empresa_id }}" class="text-sm text-gray-500 hover:text-gray-800">&larr; Volver a la empresa</a>
+<h1 class="text-lg font-semibold mt-2 mb-1">Evento «{{ ev.clase }}» del aviso {{ ev.aviso_id_bora }}</h1>
+<p class="text-sm text-gray-500 mb-4">
+    {% if ev.corregido_por %}Corregido por {{ ev.corregido_por }} el {{ ev.corregido_en.strftime("%d/%m/%Y %H:%M") }}.{% else %}Sin correcciones: es lo que salió del parseo.{% endif %}
+    No se pueden cambiar <code>op</code>, <code>aviso</code> ni <code>orden</code>.
+</p>
+{% if error %}<div class="mb-3 rounded border border-red-300 bg-red-50 text-red-900 text-sm px-3 py-2">{{ error }}</div>{% endif %}
+<div class="grid md:grid-cols-2 gap-5">
+    <form method="post" action="/evento/{{ ev.evento_id }}" class="bg-white border border-gray-200 rounded-lg p-4">
+        <h2 class="font-medium mb-2">Vigente</h2>
+        <textarea name="datos" rows="18" spellcheck="false" class="w-full border border-gray-300 rounded p-2 font-mono text-xs">{{ texto }}</textarea>
+        <label class="flex items-center gap-2 text-sm mt-2"><input type="checkbox" name="descartado" {% if ev.descartado %}checked{% endif %}> Descartar este evento (no cuenta en el estado)</label>
+        <button class="mt-3 bg-blue-600 text-white rounded px-3 py-1.5 text-sm">Guardar corrección</button>
+    </form>
+    <div class="bg-white border border-gray-200 rounded-lg p-4">
+        <h2 class="font-medium mb-2">Original (parseo)</h2>
+        <pre class="text-xs font-mono whitespace-pre-wrap text-gray-700">{{ original }}</pre>
+        {% if ev.corregido_por %}
+        <form method="post" action="/evento/{{ ev.evento_id }}/restaurar" class="mt-3">
+            <button class="border border-gray-300 rounded px-3 py-1.5 text-sm hover:bg-gray-50">Restaurar el original</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

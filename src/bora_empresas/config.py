@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     test_dsn: str | None = None
     # Schema de la aplicación dentro de la base única `bora` (un schema por fuente, ver docs/empresas.md 3.2).
     schema_name: str = "empresas"
+    # Quién figura como autor de las correcciones mientras no haya login (el login con CAS reemplaza esto).
+    usuario_dev: str = "dev"
 
 
 @lru_cache

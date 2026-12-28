@@ -68,16 +68,17 @@
     <h2 class="font-medium mb-2">Eventos ({{ eventos | length }})</h2>
     <table class="w-full text-sm">
         <thead class="text-xs text-gray-500 uppercase"><tr>
-            <th class="text-left py-1">Fecha</th><th class="text-left py-1">Operación</th><th class="text-left py-1">Aviso</th><th class="text-left py-1">Datos</th></tr></thead>
+            <th class="text-left py-1">Fecha</th><th class="text-left py-1">Operación</th><th class="text-left py-1">Aviso</th><th class="text-left py-1">Datos</th><th></th></tr></thead>
         <tbody class="divide-y divide-gray-100">
         {% for e in eventos %}
             <tr class="align-top{% if e.descartado %} opacity-50 line-through{% endif %}">
                 <td class="py-1 whitespace-nowrap">{{ e.fecha_efectiva or "—" }}</td>
-                <td class="py-1">{{ e.clase }}{% if e.corregido_por %} <span class="text-xs text-blue-700">(corregido)</span>{% endif %}</td>
+                <td class="py-1">{{ e.clase }}{% if e.corregido_por %} <span class="text-xs text-blue-700">(corregido por {{ e.corregido_por }})</span>{% endif %}</td>
                 <td class="py-1 font-mono text-xs">{{ e.aviso_id_bora }}</td>
                 <td class="py-1 text-xs text-gray-600">{% for k, v in e.datos.items() if k not in ("op", "aviso", "orden", "fecha_efectiva") and v is not none %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td>
+                <td class="py-1 text-right"><a class="text-blue-700 hover:underline text-xs" href="/evento/{{ e.evento_id }}">Corregir</a></td>
             </tr>
-        {% else %}<tr><td class="text-gray-500 py-1" colspan="4">Sin eventos.</td></tr>{% endfor %}
+        {% else %}<tr><td class="text-gray-500 py-1" colspan="5">Sin eventos.</td></tr>{% endfor %}
         </tbody>
     </table>
 </section>

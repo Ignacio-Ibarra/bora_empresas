@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from bora_empresas import consolidar_empresa as ce
-from bora_empresas.consolidar_empresa import AvisoParseado, HayCorreccionesError, consolidar_y_guardar
+from bora_empresas.consolidar_empresa import AvisoParseado, consolidar_y_guardar
 
 CONST = {
     "nro_aviso_interno": "1000/20", "incorporation_date": "01/03/2020", "company_address": "Calle Uno 100, CABA",
@@ -186,18 +186,6 @@ def test_entradas_invalidas_no_escriben_nada(conn, empresa):
     with pytest.raises(ValueError, match="desconocido"):
         consolidar_y_guardar(conn, empresa, [av("A1", "2020-03-02", "raro", {})])
     assert _cuenta(conn, "evento", empresa) == _cuenta(conn, "persona", empresa) == _cuenta(conn, "ficha_vigente", empresa) == 0
-
-
-@pytest.mark.pg
-def test_si_hay_un_evento_corregido_se_niega_y_no_cambia_nada(conn, empresa):
-    avisos = _base(conn, empresa)
-    consolidar_y_guardar(conn, empresa, avisos)
-    conn.execute(text("update evento set corregido_por = 'alguien', corregido_en = now() where evento_id = (select min(evento_id) from evento where empresa_id = :e)"),
-                 {"e": empresa})
-    antes = _cuenta(conn, "evento", empresa)
-    with pytest.raises(HayCorreccionesError):
-        consolidar_y_guardar(conn, empresa, avisos)
-    assert _cuenta(conn, "evento", empresa) == antes
 
 
 @pytest.mark.pg

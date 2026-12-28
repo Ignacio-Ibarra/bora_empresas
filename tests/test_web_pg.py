@@ -76,3 +76,34 @@ def test_la_web_avisa_si_la_ficha_esta_desactualizada(cliente, pg_dsn, pg_schema
         sincronizacion.registrar(conn, empresa_id, avisos_parseados(cambiar="EJ-0002"))
     engine.dispose()
     assert "Ficha desactualizada" in c.get(f"/empresa/{empresa_id}").text and "EJ-0002" in c.get(f"/empresa/{empresa_id}").text
+
+
+def _evento_sede(pg_dsn, pg_schema, empresa_id):
+    engine = crear_engine(pg_dsn, pg_schema)
+    with engine.connect() as conn:
+        r = conn.exec_driver_sql(f"select evento_id, datos from evento where empresa_id = {empresa_id} and clase = 'cambiar_sede'").one()
+    engine.dispose()
+    return r
+
+
+def test_corregir_un_evento_desde_la_web_y_restaurarlo(cliente, pg_dsn, pg_schema):
+    import json
+    c, empresa_id = cliente
+    ev_id, datos = _evento_sede(pg_dsn, pg_schema, empresa_id)
+    assert "Calle Tres 3" in c.get(f"/evento/{ev_id}").text
+    r = c.post(f"/evento/{ev_id}", data={"datos": json.dumps({**datos, "sede": "Calle Web 9, CABA"})}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/empresa/{empresa_id}"
+    pagina = c.get(f"/empresa/{empresa_id}").text
+    assert "Calle Web 9" in pagina and "corregido por" in pagina
+    c.post(f"/evento/{ev_id}/restaurar", follow_redirects=False)
+    assert "Calle Web 9" not in c.get(f"/empresa/{empresa_id}").text
+
+
+def test_la_web_rechaza_json_roto_y_cambios_de_identidad(cliente, pg_dsn, pg_schema):
+    import json
+    c, empresa_id = cliente
+    ev_id, datos = _evento_sede(pg_dsn, pg_schema, empresa_id)
+    assert c.post(f"/evento/{ev_id}", data={"datos": "{no es json"}).status_code == 400
+    r = c.post(f"/evento/{ev_id}", data={"datos": json.dumps({**datos, "op": "cambiar_capital"})})
+    assert r.status_code == 400 and "no se pueden cambiar" in r.text
+    assert c.get("/evento/99999999").status_code == 404

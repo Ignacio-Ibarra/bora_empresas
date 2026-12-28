@@ -9,8 +9,10 @@ Tablas (nombres sin calificar: el `search_path` lo fija quien abre la conexión)
 - `evento`: una fila por operación del registro, con el aviso de origen, su hash y los datos.
 - `ficha_vigente`: la ficha calculada, una por empresa.
 
-La corrección manual de eventos es el paso siguiente; mientras tanto, si la empresa ya tiene un evento corregido
-la regeneración se niega (`HayCorreccionesError`) para no perder una corrección.
+Correcciones manuales (ver `correcciones.py`): al regenerar se conservan. Un evento corregido se identifica por
+(aviso, ordinal, clase) y se vuelve a aplicar sobre el evento nuevo; si el origen cambió queda una advertencia «revisar»,
+y si el evento ya no existe la corrección se guarda descartada (no se pierde) con una advertencia. Las personas
+conservan su id (se reconocen por DNI, o por nombre si no tienen) para que las correcciones sigan apuntando bien.
 """
 import copy
 import hashlib
@@ -19,16 +21,14 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from consolidacion.reductor import Registro, ficha, reproducir
+from consolidacion.reductor import ficha, reproducir
 from consolidacion.traductor import consolidar, elegir_constitucion
 from sqlalchemy import Connection, bindparam, text
 
+from bora_empresas import estado as estado_mod
+
 TIPOS_CON_MODELO = {"constitucion", "modificacion", "rectificacion", "complementario"}
 TIPOS_IGNORADOS = {"sin_modelo"}
-
-
-class HayCorreccionesError(ValueError):
-    """La empresa tiene eventos corregidos a mano; regenerarla los pisaría."""
 
 
 @dataclass(frozen=True)
@@ -108,11 +108,6 @@ def _validar_entrada(conn: Connection, empresa_id: int, avisos: list[AvisoParsea
     ajenos = [a.aviso_id for a in avisos if dueños[a.aviso_id] != empresa_id]
     if ajenos:
         raise ValueError(f"avisos de otra empresa: {ajenos}")
-    corregidos = conn.execute(
-        text("select count(*) from evento where empresa_id = :e and corregido_por is not null"), {"e": empresa_id}
-    ).scalar_one()
-    if corregidos:
-        raise HayCorreccionesError(f"la empresa {empresa_id} tiene {corregidos} evento(s) corregido(s) a mano")
 
 
 def _dict_de(a: AvisoParseado, clave: str) -> dict:
@@ -137,28 +132,48 @@ def guardar_ficha(conn: Connection, empresa_id: int, estado: Any, avisos_usados:
     )
 
 
-def _guardar_eventos(conn: Connection, empresa_id: int, registro: Registro, hashes: dict[str, str]) -> tuple[Registro, int]:
-    """Reemplaza personas y eventos de la empresa. Devuelve el registro con ids de la base y la cantidad de eventos."""
-    conn.execute(text("delete from evento where empresa_id = :e"), {"e": empresa_id})
-    conn.execute(text("delete from persona where empresa_id = :e"), {"e": empresa_id})
+def _guardar_personas(conn: Connection, empresa_id: int, personas: dict) -> dict:
+    """Deja en la base las personas del registro. Reusa el id de la que ya existía (mismo DNI o, sin DNI, mismo nombre).
+    Devuelve {id del registro: id de la base}; las que ya no aparecen se borran."""
+    viejas = [dict(r) for r in conn.execute(
+        text("select persona_id, nombre, dni from persona where empresa_id = :e order by persona_id"), {"e": empresa_id}).mappings()]
+    usadas: set[int] = set()
     ids: dict = {}
-    personas_db: dict = {}
-    for local_id, p in registro.personas.items():
-        nuevo = conn.execute(
-            text(
-                "insert into persona (empresa_id, nombre, dni, cuit, ambigua) values (:e, :n, :d, :c, :a) returning persona_id"
-            ),
-            {"e": empresa_id, "n": p.get("name"), "d": _entero(p.get("dni")), "c": _entero(p.get("cuit")),
-             "a": bool(p.get("ambigua", False))},
-        ).scalar_one()
-        ids[local_id] = nuevo
-        personas_db[nuevo] = p
+    for local_id, p in personas.items():
+        dni, nombre = _entero(p.get("dni")), p.get("name")
+        previa = next((v for v in viejas if v["persona_id"] not in usadas
+                       and ((dni is not None and v["dni"] == dni) or (dni is None and v["dni"] is None and v["nombre"] == nombre))), None)
+        params = {"e": empresa_id, "n": nombre, "d": dni, "c": _entero(p.get("cuit")), "a": bool(p.get("ambigua", False))}
+        if previa:
+            params["i"] = previa["persona_id"]
+            conn.execute(text("update persona set nombre = :n, dni = :d, cuit = :c, ambigua = :a where persona_id = :i"), params)
+            ids[local_id] = previa["persona_id"]
+            usadas.add(previa["persona_id"])
+        else:
+            ids[local_id] = conn.execute(
+                text("insert into persona (empresa_id, nombre, dni, cuit, ambigua) values (:e, :n, :d, :c, :a) returning persona_id"), params
+            ).scalar_one()
+    for v in viejas:
+        if v["persona_id"] not in usadas:
+            conn.execute(text("delete from persona where persona_id = :i"), {"i": v["persona_id"]})
+    return ids
+
+
+def _guardar_eventos(conn: Connection, empresa_id: int, registro: Any, hashes: dict[str, str]) -> tuple[int, list[str]]:
+    """Reemplaza los eventos de la empresa conservando las correcciones. Devuelve (cantidad de eventos, advertencias)."""
+    previos_corregidos = [dict(r) for r in conn.execute(
+        text("select aviso_id_bora, ordinal, clase, datos, datos_original, corregido_por, corregido_en, descartado "
+             "from evento where empresa_id = :e and corregido_por is not null"), {"e": empresa_id}).mappings()]
+    conn.execute(text("delete from evento where empresa_id = :e"), {"e": empresa_id})
+    ids = _guardar_personas(conn, empresa_id, registro.personas)
     ops = [remapear_op(o, ids) for o in sorted(registro.ops, key=lambda o: o["orden"])]
     ordinal: dict[str, int] = {}
+    nuevos: dict[tuple[str, int], dict] = {}
     for op in ops:
         aviso = op["aviso"]
         ordinal[aviso] = ordinal.get(aviso, 0) + 1
-        datos = _json(op)
+        o = ordinal[aviso] - 1
+        nuevos[(aviso, o)] = op
         conn.execute(
             text(
                 """
@@ -166,11 +181,47 @@ def _guardar_eventos(conn: Connection, empresa_id: int, registro: Registro, hash
                 values (:e, :a, :o, :ord, :c, :f, :h, cast(:d as jsonb), cast(:d as jsonb))
                 """
             ),
-            {"e": empresa_id, "a": aviso, "o": ordinal[aviso] - 1, "ord": op["orden"], "c": op["op"],
-             "f": _fecha(op.get("fecha_efectiva")), "h": hashes[aviso], "d": datos},
+            {"e": empresa_id, "a": aviso, "o": o, "ord": op["orden"], "c": op["op"], "f": _fecha(op.get("fecha_efectiva")),
+             "h": hashes[aviso], "d": _json(op)},
         )
-    con_ids = Registro(personas=personas_db, ops=ops, advertencias=list(registro.advertencias), _seq=registro._seq)
-    return con_ids, len(ops)
+    advertencias: list[str] = []
+    siguiente: dict[str, int] = {}                       # próximo ordinal libre por aviso, para las correcciones huérfanas
+    for c in previos_corregidos:
+        nuevo = nuevos.get((c["aviso_id_bora"], c["ordinal"]))
+        if nuevo is not None and nuevo["op"] == c["clase"]:
+            conn.execute(
+                text("update evento set datos = cast(:d as jsonb), corregido_por = :p, corregido_en = :t, descartado = :x "
+                     "where empresa_id = :e and aviso_id_bora = :a and ordinal = :o"),
+                {"d": _json(c["datos"]), "p": c["corregido_por"], "t": c["corregido_en"], "x": c["descartado"],
+                 "e": empresa_id, "a": c["aviso_id_bora"], "o": c["ordinal"]},
+            )
+            if json.loads(_json(nuevo)) != c["datos_original"]:
+                advertencias.append(
+                    f"revisar: el aviso {c['aviso_id_bora']} cambió y su evento «{c['clase']}» (n.º {c['ordinal'] + 1}) tiene una corrección manual de {c['corregido_por']}"
+                )
+        else:
+            aviso = c["aviso_id_bora"]
+            siguiente[aviso] = siguiente.get(aviso, ordinal.get(aviso, 0))
+            huerfano = siguiente[aviso]
+            siguiente[aviso] += 1
+            conn.execute(
+                text(
+                    """
+                    insert into evento (empresa_id, aviso_id_bora, ordinal, orden, clase, fecha_efectiva, hash_origen, datos_original, datos,
+                                        corregido_por, corregido_en, descartado)
+                    values (:e, :a, :o, :ord, :c, :f, :h, cast(:do as jsonb), cast(:d as jsonb), :p, :t, true)
+                    """
+                ),
+                {"e": empresa_id, "a": aviso, "o": huerfano, "ord": 1_000_000 + len(advertencias),
+                 "c": c["clase"], "f": _fecha(c["datos"].get("fecha_efectiva")),
+                 "h": hashes.get(c["aviso_id_bora"], ""), "do": _json(c["datos_original"]), "d": _json(c["datos"]),
+                 "p": c["corregido_por"], "t": c["corregido_en"]},
+            )
+            advertencias.append(
+                f"revisar: la corrección de {c['corregido_por']} sobre «{c['clase']}» del aviso {c['aviso_id_bora']} ya no corresponde a ningún evento; "
+                "se guardó descartada"
+            )
+    return len(ops), advertencias
 
 
 def consolidar_y_guardar(conn: Connection, empresa_id: int, avisos: list[AvisoParseado]) -> ResultadoConsolidacion:
@@ -193,10 +244,13 @@ def consolidar_y_guardar(conn: Connection, empresa_id: int, avisos: list[AvisoPa
     total = conn.execute(text("select count(*) from empresa_aviso where empresa_id = :e"), {"e": empresa_id}).scalar_one()
 
     with conn.begin_nested():
-        con_ids, n_eventos = _guardar_eventos(conn, empresa_id, registro, hashes)
-        estado = reproducir(con_ids)
-        guardar_ficha(conn, empresa_id, estado, len(usados), total, huella_de_entrada(avisos), list(registro.advertencias))
+        n_eventos, de_correcciones = _guardar_eventos(conn, empresa_id, registro, hashes)
+        todas = list(registro.advertencias) + de_correcciones
+        desde_base = estado_mod.registro_desde_base(conn, empresa_id)
+        desde_base.advertencias = list(registro.advertencias)
+        estado = reproducir(desde_base)
+        guardar_ficha(conn, empresa_id, estado, len(usados), total, huella_de_entrada(avisos), todas)
     return ResultadoConsolidacion(
-        avisos_usados=len(usados), avisos_total=total, eventos=n_eventos, personas=len(con_ids.personas),
-        advertencias=list(registro.advertencias), estado=estado,
+        avisos_usados=len(usados), avisos_total=total, eventos=n_eventos, personas=len(desde_base.personas),
+        advertencias=todas, estado=estado,
     )
