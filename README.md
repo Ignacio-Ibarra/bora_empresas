@@ -10,9 +10,8 @@ app web, ni eventos, ni consolidación, ni usuarios y permisos.
 ## Entorno
 
 ```bash
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install -e . pytest        # Windows (Git Bash)
-cp .env.example .env                                         # y completar la conexión
+uv sync                          # crea el entorno (.venv) e instala las dependencias, incluido el grupo dev
+cp .env.example .env             # y completar la conexión
 ```
 
 ## Base de pruebas (PostgreSQL en el server)
@@ -88,7 +87,7 @@ docker exec bora-pg-test psql -U bora_test -d bora_test -c "\l"      # tienen qu
 En Git Bash (no hace falta PowerShell):
 
 ```bash
-.venv/Scripts/python.exe -c "import socket; socket.create_connection(('smoa7001lx', 5433), timeout=5); print('puerto abierto')"
+uv run python -c "import socket; socket.create_connection(('smoa7001lx', 5433), timeout=5); print('puerto abierto')"
 ```
 
 Si da error de conexión o de tiempo: el firewall del server (`sudo firewall-cmd --list-all` o `sudo ufw status`, en el server) o la
@@ -105,9 +104,9 @@ Copiar `.env.example` a `.env` y completar los dos DSN, con la misma clave y dis
 ### 6. Comprobar
 
 ```bash
-.venv/Scripts/python.exe -m bora_empresas check-db     # sobre BORA_EMPRESAS_DSN (bora_dev): conecta, muestra versión y prueba crear/borrar un schema
-.venv/Scripts/python.exe -m pytest -q                  # sin BORA_EMPRESAS_TEST_DSN se saltean los tests de Postgres
-.venv/Scripts/python.exe -m bora_empresas migrar       # aplica las migraciones al schema configurado
+uv run python -m bora_empresas check-db     # sobre BORA_EMPRESAS_DSN (bora_dev): conecta, muestra versión y prueba crear/borrar un schema
+uv run pytest -q                            # sin BORA_EMPRESAS_TEST_DSN se saltean los tests de Postgres
+uv run python -m bora_empresas migrar       # aplica las migraciones al schema configurado
 ```
 
 **Apagar o borrar (en el server):** `docker compose down` conserva los datos; `docker compose down -v` borra el volumen.
@@ -119,7 +118,12 @@ el nombre de la base no termina en `_test`.
 
 Con Alembic, escritas a mano (sin autogenerate), en `src/bora_empresas/migrations/versions/`. Toman el schema de la
 configuración, por eso los tests pueden migrar a uno distinto en cada corrida. Para ver el SQL sin conectarse:
-`alembic upgrade head --sql`.
+`uv run alembic upgrade head --sql`.
+
+## Convención de herramientas
+
+Instalar y manejar paquetes con `uv` (`uv sync`, `uv add <paquete>`, `uv add --dev <paquete>`) y ejecutar todo con `uv run`
+(tests, comandos, scripts). No usar `pip` ni llamar al `python` del `.venv` a mano.
 
 ## Convenciones
 
