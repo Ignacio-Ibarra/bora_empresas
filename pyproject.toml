@@ -9,6 +9,7 @@ dependencies = [
     "alembic>=1.13",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
+    "bora-consolidacion",
 ]
 
 [dependency-groups]
@@ -28,3 +29,6 @@ testpaths = ["tests"]
 markers = [
     "pg: necesita la base PostgreSQL de pruebas (BORA_EMPRESAS_TEST_DSN); se saltea si no está configurada",
 ]
+
+[tool.uv.sources]
+bora-consolidacion = { git = "https://github.com/Ignacio-Ibarra/bora_consolidacion.git" }

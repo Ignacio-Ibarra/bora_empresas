@@ -26,11 +26,17 @@ wheels = [
 ]
 
 [[package]]
+name = "bora-consolidacion"
+version = "0.1.0"
+source = { git = "https://github.com/Ignacio-Ibarra/bora_consolidacion.git#e8637700aa676cbc240e882852737283e440cae8" }
+
+[[package]]
 name = "bora-empresas"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
+    { name = "bora-consolidacion" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-settings" },
     { name = "sqlalchemy" },
@@ -44,6 +50,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
+    { name = "bora-consolidacion", git = "https://github.com/Ignacio-Ibarra/bora_consolidacion.git" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "sqlalchemy", specifier = ">=2.0" },

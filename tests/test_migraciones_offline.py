@@ -37,6 +37,24 @@ def test_el_cuit_de_empresa_es_unico():
     assert "UNIQUE (cuit)" in _sql("esquema_x")
 
 
+def test_crea_persona_evento_y_ficha_vigente():
+    sql = _sql("esquema_x")
+    for tabla in ("persona", "evento", "ficha_vigente"):
+        assert f"CREATE TABLE esquema_x.{tabla} (" in sql
+
+
+def test_el_evento_guarda_el_original_y_el_vigente_como_jsonb():
+    bloque = _sql("esquema_x").split("CREATE TABLE esquema_x.evento (")[1].split("CREATE INDEX")[0]
+    assert "datos_original JSONB NOT NULL" in bloque
+    assert "datos JSONB NOT NULL" in bloque
+    assert "UNIQUE (empresa_id, aviso_id_bora, ordinal)" in bloque
+
+
+def test_las_migraciones_se_encadenan_0001_0002():
+    sql = _sql("esquema_x")
+    assert sql.index("Running upgrade  -> 0001") < sql.index("Running upgrade 0001 -> 0002")
+
+
 def test_otro_schema_no_deja_rastros_del_anterior():
     sql = _sql("otro_schema")
     assert "esquema_x" not in sql
