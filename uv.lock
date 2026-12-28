@@ -60,6 +60,7 @@ dependencies = [
     { name = "alembic" },
     { name = "bora-consolidacion" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "itsdangerous" },
     { name = "jinja2" },
     { name = "psycopg", extra = ["binary"] },
@@ -72,7 +73,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
 ]
 
@@ -81,6 +81,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
     { name = "bora-consolidacion", git = "https://github.com/Ignacio-Ibarra/bora_consolidacion.git" },
     { name = "fastapi", specifier = ">=0.170.1" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
@@ -92,10 +93,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "pytest", specifier = ">=8.3" },
-]
+dev = [{ name = "pytest", specifier = ">=8.3" }]
 
 [[package]]
 name = "certifi"

@@ -133,6 +133,20 @@ uv run python -m bora_empresas web               # http://127.0.0.1:8001
 
 Pantallas: `/` (lista con búsqueda) y `/empresa/<id>` (ficha, personas, avisos y eventos).
 
+### Traer una empresa desde el pipeline
+
+`bora_empresas` pide al pipeline (`bora_pipeline`, API asíncrona `POST /api/empresa`) que procese una empresa y guarda el resultado:
+la empresa, sus avisos (`empresa_aviso`), los eventos, las personas y la ficha. Hace falta el pipeline corriendo con `BORA_API_TOKEN`
+y, acá, `BORA_EMPRESAS_PIPELINE_URL` y `BORA_EMPRESAS_PIPELINE_TOKEN` (ver `.env.example`):
+
+```bash
+uv run python -m bora_empresas migrar
+uv run python -m bora_empresas traer-empresa 30-12345678-1                       # --force reparsea; --razon-social si el timeline no conoce el CUIT
+```
+
+Si algún aviso falló o quedó pendiente la empresa no es consolidable: se guarda el estado de cada aviso y no se toca la ficha. Si un
+aviso ya pertenece a otra empresa, avisa «Requiere acción» y no escribe nada.
+
 ### Login y permisos
 
 - **Login:** el mismo de `bora_explorer`: `AUTH_BACKEND=fake` en desarrollo (escribís el usuario que quieras) y `cas` contra el CAS

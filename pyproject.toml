@@ -16,11 +16,11 @@ dependencies = [
     "python-multipart>=0.0.37",
     "python-cas>=1.7.2",
     "itsdangerous>=2.2.0",
+    "httpx>=0.29.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "pytest>=8.3",
 ]
 

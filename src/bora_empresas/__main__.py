@@ -1,4 +1,4 @@
-"""Comandos: `check-db`, `migrar`, `cargar-ejemplo` y `web`, `usuarios` y `asignar-rol` (se corren con `uv run python -m bora_empresas <comando>`)."""
+"""Comandos: `check-db`, `migrar`, `cargar-ejemplo` y `web`, `usuarios`, `asignar-rol` y `traer-empresa` (se corren con `uv run python -m bora_empresas <comando>`)."""
 
 import argparse
 import sys
@@ -32,6 +32,42 @@ def _check_db(dsn: str) -> int:
         print(f"Conecta pero NO puede crear y borrar un schema: {type(exc).__name__}: {str(exc).splitlines()[0]}")
         return 1
     print("Puede crear y borrar schemas y tablas: OK")
+    return 0
+
+
+def _traer_empresa(settings, args) -> int:
+    from bora_empresas.orquestar import ConflictoDeEmpresa, aplicar_resultado
+    from bora_empresas.pipeline_client import PipelineClient, PipelineError
+
+    if not (settings.pipeline_url and settings.pipeline_token):
+        print("Faltan BORA_EMPRESAS_PIPELINE_URL y BORA_EMPRESAS_PIPELINE_TOKEN (ver .env.example).")
+        return 2
+    try:
+        with PipelineClient(settings.pipeline_url, settings.pipeline_token) as cliente:
+            pedido = cliente.pedir(args.cuit, razon_social=args.razon_social, force=args.force, solicitado_por=args.usuario)
+            print(f"Pedido {pedido['job_id']} ({'ya había uno igual en curso' if pedido['reutilizado'] else 'encolado'}); esperando al pipeline…")
+            resultado = cliente.esperar(pedido["job_id"])
+    except PipelineError as exc:
+        print(f"El pipeline no pudo procesar la empresa: {exc}")
+        return 1
+    engine = crear_engine(settings.dsn, settings.schema_name, settings.auth_schema_name)
+    try:
+        with engine.begin() as conn:
+            r = aplicar_resultado(conn, resultado, args.usuario)
+    except ConflictoDeEmpresa as exc:
+        print(f"Requiere acción: {exc}")
+        return 1
+    finally:
+        engine.dispose()
+    por_estado: dict[str, int] = {}
+    for a in resultado["avisos"]:
+        por_estado[a["estado"]] = por_estado.get(a["estado"], 0) + 1
+    print(f"Empresa {resultado['cuit']} ({resultado.get('razon_social') or 'sin nombre'}), id {r.empresa_id}: avisos {por_estado}.")
+    if r.consolidacion:
+        c = r.consolidacion
+        print(f"Consolidada: {c.avisos_usados} de {c.avisos_total} avisos usados, {c.eventos} eventos, {c.personas} personas, {len(c.advertencias)} advertencia(s).")
+    else:
+        print(f"NO consolidable (hay avisos con falla o pendientes): no se tocó la ficha (sincronización: {r.sincronizacion}).")
     return 0
 
 
@@ -96,6 +132,11 @@ def main(argv: list[str] | None = None) -> int:
     rol.add_argument("login")
     rol.add_argument("rol")
     rol.add_argument("--quitar", action="store_true")
+    traer = sub.add_parser("traer-empresa", help="pide al pipeline que procese una empresa por CUIT y guarda sus avisos, eventos y ficha")
+    traer.add_argument("cuit")
+    traer.add_argument("--razon-social", help="solo si el timeline no conoce el CUIT (se busca por nombre)")
+    traer.add_argument("--force", action="store_true", help="volver a clasificar y reparsear")
+    traer.add_argument("--usuario", default="cli", help="quién pide (queda como alta_por de la empresa)")
     web = sub.add_parser("web", help="levanta la web app (BORA_EMPRESAS_DSN)")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8001)
@@ -114,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
 
         uvicorn.run("bora_empresas.web.app:app_desde_entorno", factory=True, host=args.host, port=args.port)
         return 0
+    if args.comando == "traer-empresa":
+        return _traer_empresa(settings, args)
     if args.comando in ("usuarios", "asignar-rol"):
         return _usuarios(settings, args)
     migrar(settings.dsn, settings.schema_name, auth_schema=settings.auth_schema_name)
