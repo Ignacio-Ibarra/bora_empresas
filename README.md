@@ -1,0 +1,127 @@
+# bora_empresas
+
+La **empresa** como entidad central sobre los avisos del BORA: orquesta el parseo (`bora_pipeline`), consolida
+(`bora_consolidacion`) y guarda en PostgreSQL. El diseño completo está en `bora_explorer/docs/empresas.md`
+(secciones 3 y 4); las pantallas, en `bora_explorer/mockups/bora_empresas.html`.
+
+**Estado:** esqueleto. Hoy tiene la configuración, Alembic y las tablas `empresa`, `empresa_aviso` y `pedido`. Todavía no hay
+app web, ni eventos, ni consolidación, ni usuarios y permisos.
+
+## Entorno
+
+```bash
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -e . pytest        # Windows (Git Bash)
+cp .env.example .env                                         # y completar la conexión
+```
+
+## Base de pruebas (PostgreSQL en el server)
+
+Una instancia de Postgres **solo para pruebas** en el server Linux, en su propia carpeta y su propio proyecto compose (no va en
+el compose de `bora-dashboard` ni del explorer; no usar `--remove-orphans`). Los comandos de 1 a 3 se corren **en el server**.
+
+### 1. Chequeos previos
+
+```bash
+docker --version && docker compose version
+docker ps --format 'table {{.Names}}\t{{.Ports}}'      # puertos ya usados
+ss -ltn | grep ':5433' || echo "5433 libre"
+df -h ~                                                # alcanza con unos GB
+docker pull postgres:16                                # si falla (registro o proxy del banco), avisar
+```
+
+### 2. Crear la instancia
+
+```bash
+mkdir -p ~/work/bora-pg-test && cd ~/work/bora-pg-test
+umask 077
+echo "BORA_PG_TEST_PASSWORD=$(openssl rand -hex 16)" > .env      # solo 0-9a-f: no hace falta URL-encode
+```
+
+Crear `docker-compose.yml` en esa carpeta con este contenido:
+
+```yaml
+services:
+  bora-pg-test:
+    image: postgres:16
+    container_name: bora-pg-test
+    environment:
+      POSTGRES_DB: bora_test
+      POSTGRES_USER: bora_test
+      POSTGRES_PASSWORD: ${BORA_PG_TEST_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - bora_pg_test_data:/var/lib/postgresql/data
+    restart: unless-stopped
+volumes:
+  bora_pg_test_data:
+```
+
+Y levantarla:
+
+```bash
+docker compose up -d
+docker compose logs --tail 20          # buscar: "database system is ready to accept connections"
+```
+
+La imagen crea solo `bora_test`. Crear también la base de desarrollo, que va a tener las copias de los datos reales:
+
+```bash
+docker exec bora-pg-test psql -U bora_test -d bora_test -c "create database bora_dev;"
+```
+
+Son **dos bases en la misma instancia** y con el mismo usuario: `bora_test` solo para los tests (schemas descartables) y
+`bora_dev` para el desarrollo (schemas definitivos con datos reales). Los tests solo corren contra bases que terminan en `_test`,
+así que nunca tocan `bora_dev`.
+
+### 3. Verificar adentro del server
+
+```bash
+docker exec bora-pg-test pg_isready -U bora_test -d bora_test
+docker exec bora-pg-test psql -U bora_test -d bora_test -c "select version();"
+docker exec bora-pg-test psql -U bora_test -d bora_test -c "\l"      # tienen que figurar bora_test y bora_dev
+```
+
+### 4. Verificar la red desde tu notebook
+
+En Git Bash (no hace falta PowerShell):
+
+```bash
+.venv/Scripts/python.exe -c "import socket; socket.create_connection(('smoa7001lx', 5433), timeout=5); print('puerto abierto')"
+```
+
+Si da error de conexión o de tiempo: el firewall del server (`sudo firewall-cmd --list-all` o `sudo ufw status`, en el server) o la
+red del banco bloquean el puerto. Pedir que lo abran **solo desde tu IP**: la imagen acepta conexiones con clave desde cualquier
+dirección, así que el firewall es lo que limita quién entra.
+
+### 5. Configurar este repo
+
+Copiar `.env.example` a `.env` y completar los dos DSN, con la misma clave y distinta base:
+`BORA_EMPRESAS_DSN` apunta a `.../bora_dev` y `BORA_EMPRESAS_TEST_DSN` a `.../bora_test`
+(`postgresql+psycopg://bora_test:CLAVE@smoa7001lx:5433/bora_dev`). La clave se lee en el server
+(`cat ~/work/bora-pg-test/.env`) y se pega a mano en el `.env`; no va a chats ni a git.
+
+### 6. Comprobar
+
+```bash
+.venv/Scripts/python.exe -m bora_empresas check-db     # sobre BORA_EMPRESAS_DSN (bora_dev): conecta, muestra versión y prueba crear/borrar un schema
+.venv/Scripts/python.exe -m pytest -q                  # sin BORA_EMPRESAS_TEST_DSN se saltean los tests de Postgres
+.venv/Scripts/python.exe -m bora_empresas migrar       # aplica las migraciones al schema configurado
+```
+
+**Apagar o borrar (en el server):** `docker compose down` conserva los datos; `docker compose down -v` borra el volumen.
+
+**Salvaguarda:** los tests crean un schema propio por corrida (`test_<hex>`) y lo borran al terminar, y se niegan a correr si
+el nombre de la base no termina en `_test`.
+
+## Migraciones
+
+Con Alembic, escritas a mano (sin autogenerate), en `src/bora_empresas/migrations/versions/`. Toman el schema de la
+configuración, por eso los tests pueden migrar a uno distinto en cada corrida. Para ver el SQL sin conectarse:
+`alembic upgrade head --sql`.
+
+## Convenciones
+
+- Datos sintéticos en los tests: nunca CUIT, nombres ni avisos reales.
+- Las bases y los `.env` no se versionan.

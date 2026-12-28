@@ -1,0 +1,30 @@
+[project]
+name = "bora-empresas"
+version = "0.1.0"
+description = "Vista por empresa de los avisos del BORA: orquesta el parseo (bora_pipeline), consolida (bora_consolidacion) y guarda en PostgreSQL."
+requires-python = ">=3.12"
+readme = "README.md"
+dependencies = [
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bora_empresas"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "pg: necesita la base PostgreSQL de pruebas (BORA_EMPRESAS_TEST_DSN); se saltea si no está configurada",
+]
