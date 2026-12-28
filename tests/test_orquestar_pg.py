@@ -169,3 +169,13 @@ def test_los_avisos_skipped_o_sin_parseo_no_entran_a_la_consolidacion():
     r = resultado()
     r["avisos"].append(_aviso("PI-9", "2022-02-01", "sin_modelo", None, estado="skipped"))
     assert [a.aviso_id for a in orquestar.a_avisos_parseados(r["avisos"])] == ["PI-1", "PI-2", "PI-3"]
+
+
+def test_el_cliente_ignora_el_proxy_del_entorno(monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalido:3128")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalido:3128")
+    cliente = PipelineClient("http://127.0.0.1:8000", "tok")
+    try:
+        assert cliente._http._trust_env is False
+    finally:
+        cliente.close()

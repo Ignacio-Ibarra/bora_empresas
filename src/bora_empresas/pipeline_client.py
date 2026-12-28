@@ -20,8 +20,10 @@ class PipelineError(RuntimeError):
 
 class PipelineClient:
     def __init__(self, base_url: str, token: str, *, transport: httpx.BaseTransport | None = None, timeout: float = 30.0):
+        # trust_env=False: el pipeline es un servicio interno; no hay que mandarlo por el proxy del entorno (HTTP_PROXY, etc.).
         self._http = httpx.Client(
-            base_url=base_url.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, transport=transport, timeout=timeout
+            base_url=base_url.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, transport=transport, timeout=timeout,
+            trust_env=False,
         )
 
     def close(self) -> None:
