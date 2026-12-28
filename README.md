@@ -133,6 +133,24 @@ uv run python -m bora_empresas web               # http://127.0.0.1:8001
 
 Pantallas: `/` (lista con búsqueda) y `/empresa/<id>` (ficha, personas, avisos y eventos).
 
+### Login y permisos
+
+- **Login:** el mismo de `bora_explorer`: `AUTH_BACKEND=fake` en desarrollo (escribís el usuario que quieras) y `cas` contra el CAS
+  del banco (`AUTH_CAS_SERVER_URL`, `AUTH_SERVICE_URL`, `AUTH_CAS_CA_BUNDLE`).
+- **Permisos (RBAC):** el código pregunta por el permiso, nunca por el rol. Los usuarios, roles y permisos viven en su **propio schema**
+  de Postgres (`auth` por defecto, `BORA_EMPRESAS_AUTH_SCHEMA_NAME`), aparte del de la aplicación. El catálogo de permisos sale de
+  `permisos.py` y se sincroniza solo en `migrar` y al arrancar la web; hoy hay un solo rol, `owner`, con todos.
+- **Un usuario nuevo entra sin permisos** (ve una página «Sin permiso»). Reciben `owner` los logins de `BORA_EMPRESAS_OWNERS` (separados
+  por coma) al ingresar, o se asigna a mano:
+
+```bash
+uv run python -m bora_empresas usuarios                         # quién entró y con qué roles
+uv run python -m bora_empresas asignar-rol ana.perez owner      # --quitar para sacarlo
+```
+
+- Sin el permiso `persona.ver_documento`, los DNI y CUIT salen enmascarados desde la consulta (no solo en el HTML). Las correcciones
+  y restauraciones de eventos quedan en la tabla `auditoria` con el usuario.
+
 ## Convención de herramientas
 
 Instalar y manejar paquetes con `uv` (`uv sync`, `uv add <paquete>`, `uv add --dev <paquete>`) y ejecutar todo con `uv run`

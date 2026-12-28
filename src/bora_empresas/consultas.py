@@ -1,6 +1,8 @@
 """Lecturas para las pantallas (solo SELECT). Nombres de tabla sin calificar: el schema lo fija el engine."""
 from sqlalchemy import Connection, text
 
+from bora_empresas.permisos import enmascarar_numero, enmascarar_texto
+
 
 def listar_empresas(conn: Connection, buscar: str | None = None) -> list[dict]:
     filtro, params = "", {}
@@ -23,7 +25,8 @@ def listar_empresas(conn: Connection, buscar: str | None = None) -> list[dict]:
     return [dict(f) for f in filas]
 
 
-def obtener_empresa(conn: Connection, empresa_id: int) -> dict | None:
+def obtener_empresa(conn: Connection, empresa_id: int, ver_documentos: bool = False) -> dict | None:
+    """Todo lo de la empresa para la ficha. Sin `ver_documentos` los DNI y CUIT salen enmascarados desde acá (no solo en el HTML)."""
     fila = conn.execute(text("select * from empresa where empresa_id = :e"), {"e": empresa_id}).mappings().first()
     if fila is None:
         return None
@@ -39,10 +42,31 @@ def obtener_empresa(conn: Connection, empresa_id: int) -> dict | None:
         ),
         {"e": empresa_id},
     ).mappings()
+    personas = [dict(p) for p in personas]
+    ficha = dict(ficha) if ficha else None
+    if not ver_documentos:
+        numeros = [n for p in personas for n in (p["dni"], p["cuit"])]
+        if ficha:
+            ficha["texto"] = enmascarar_texto(ficha["texto"], numeros)
+            ficha["ficha"] = None            # el JSON completo trae los documentos; la pantalla no lo usa
+        for p in personas:
+            p["dni"] = enmascarar_numero(p["dni"]) if p["dni"] else None
+            p["cuit"] = enmascarar_numero(p["cuit"]) if p["cuit"] else None
     return {
         "empresa": dict(fila),
-        "ficha": dict(ficha) if ficha else None,
+        "ficha": ficha,
         "avisos": [dict(a) for a in avisos],
-        "personas": [dict(p) for p in personas],
+        "personas": personas,
         "eventos": [dict(e) for e in eventos],
     }
+
+
+def ficha_a_fecha(conn: Connection, empresa_id: int, hasta: str, ver_documentos: bool = False) -> str:
+    """Texto de la ficha al día `hasta`, con los DNI y CUIT enmascarados si el usuario no puede verlos."""
+    from bora_empresas import estado
+
+    texto = estado.ficha_a_fecha(conn, empresa_id, hasta)
+    if ver_documentos:
+        return texto
+    filas = conn.execute(text("select dni, cuit from persona where empresa_id = :e"), {"e": empresa_id})
+    return enmascarar_texto(texto, [n for f in filas for n in f])

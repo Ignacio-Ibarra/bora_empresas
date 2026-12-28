@@ -16,8 +16,14 @@ class Settings(BaseSettings):
     test_dsn: str | None = None
     # Schema de la aplicación dentro de la base única `bora` (un schema por fuente, ver docs/empresas.md 3.2).
     schema_name: str = "empresas"
-    # Quién figura como autor de las correcciones mientras no haya login (el login con CAS reemplaza esto).
-    usuario_dev: str = "dev"
+    # Schema de usuarios, roles y permisos (RBAC): aparte del de la aplicación.
+    auth_schema_name: str = "auth"
+    # Logins (los del CAS) que reciben el rol owner al ingresar, separados por coma. Todo otro usuario entra sin permisos.
+    owners: str = ""
+
+    @property
+    def owners_set(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.owners.split(",") if x.strip())
 
 
 @lru_cache

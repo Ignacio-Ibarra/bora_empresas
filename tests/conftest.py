@@ -28,17 +28,23 @@ def pg_engine(pg_dsn):
 def pg_schema(pg_dsn, pg_engine):
     """Un schema propio por corrida de tests, con las migraciones aplicadas; se borra al terminar."""
     schema = f"test_{uuid.uuid4().hex[:10]}"
-    migrar(pg_dsn, schema)
+    migrar(pg_dsn, schema, auth_schema=f"{schema}_auth")
     yield schema
     with pg_engine.begin() as conn:
         conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}_auth" CASCADE'))
+
+
+@pytest.fixture(scope="session")
+def pg_auth_schema(pg_schema) -> str:
+    return f"{pg_schema}_auth"
 
 
 @pytest.fixture
-def conn(pg_engine, pg_schema):
+def conn(pg_engine, pg_schema, pg_auth_schema):
     """Conexión con una transacción que se deshace al terminar el test: los tests no se pisan entre sí."""
     with pg_engine.connect() as connection:
         transaccion = connection.begin()
-        connection.execute(text(f'SET LOCAL search_path TO "{pg_schema}"'))
+        connection.execute(text(f'SET LOCAL search_path TO "{pg_schema}", "{pg_auth_schema}"'))
         yield connection
         transaccion.rollback()

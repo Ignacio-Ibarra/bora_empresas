@@ -76,7 +76,7 @@
                 <td class="py-1">{{ e.clase }}{% if e.corregido_por %} <span class="text-xs text-blue-700">(corregido por {{ e.corregido_por }})</span>{% endif %}</td>
                 <td class="py-1 font-mono text-xs">{{ e.aviso_id_bora }}</td>
                 <td class="py-1 text-xs text-gray-600">{% for k, v in e.datos.items() if k not in ("op", "aviso", "orden", "fecha_efectiva") and v is not none %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td>
-                <td class="py-1 text-right"><a class="text-blue-700 hover:underline text-xs" href="/evento/{{ e.evento_id }}">Corregir</a></td>
+                <td class="py-1 text-right">{% if can("evento.corregir") %}<a class="text-blue-700 hover:underline text-xs" href="/evento/{{ e.evento_id }}">Corregir</a>{% endif %}</td>
             </tr>
         {% else %}<tr><td class="text-gray-500 py-1" colspan="5">Sin eventos.</td></tr>{% endfor %}
         </tbody>

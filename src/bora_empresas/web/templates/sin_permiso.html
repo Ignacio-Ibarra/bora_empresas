@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-xl mx-auto mt-10 bg-white border border-gray-200 rounded-lg p-6">
+    <h1 class="text-lg font-semibold mb-2">Sin permiso</h1>
+    <p class="text-sm text-gray-700">{{ detalle }}.</p>
+    <p class="text-sm text-gray-500 mt-2">Si necesitás acceso, pedile a un owner que te asigne un rol (tu usuario es <strong>{{ usuario }}</strong>).</p>
+</div>
+{% endblock %}

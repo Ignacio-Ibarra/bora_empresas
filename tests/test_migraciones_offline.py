@@ -14,7 +14,7 @@ DSN = "postgresql+psycopg://u:p@h:5433/bora_test"
 
 
 def _sql(schema: str) -> str:
-    cfg = alembic_config(DSN, schema)
+    cfg = alembic_config(DSN, schema, f"{schema}_auth")
     cfg.output_buffer = io.StringIO()
     command.upgrade(cfg, "head", sql=True)
     return cfg.output_buffer.getvalue()
@@ -55,6 +55,15 @@ def test_las_migraciones_se_encadenan():
     assert sql.index("Running upgrade  -> 0001") < sql.index("Running upgrade 0001 -> 0002")
     assert sql.index("Running upgrade 0001 -> 0002") < sql.index("Running upgrade 0002 -> 0003")
     assert "ck_ficha_sincronizacion" in sql
+    assert sql.index("Running upgrade 0002 -> 0003") < sql.index("Running upgrade 0003 -> 0004")
+
+
+def test_usuarios_y_permisos_van_en_su_propio_schema():
+    sql = _sql("esquema_x")
+    assert 'CREATE SCHEMA IF NOT EXISTS "esquema_x_auth"' in sql
+    for tabla in ("usuario", "rol", "permiso", "rol_permiso", "usuario_rol", "auditoria"):
+        assert f"CREATE TABLE esquema_x_auth.{tabla} " in sql
+    assert "esquema_x.usuario" not in sql and "esquema_x.rol" not in sql
 
 
 def test_otro_schema_no_deja_rastros_del_anterior():

@@ -1,6 +1,9 @@
 """Web app de solo lectura contra la base de pruebas, con la empresa de ejemplo (sintética)."""
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from bora_empresas.config import get_settings
 
 from bora_empresas.db import crear_engine
 from bora_empresas.ejemplo import RAZON_SOCIAL, cargar_ejemplo, quitar_ejemplo
@@ -9,16 +12,39 @@ from bora_empresas.web.app import crear_app
 pytestmark = pytest.mark.pg
 
 
+OWNER = "owner.prueba"
+LECTOR = "lector.prueba"
+SIN_PERMISOS = "sinpermisos.prueba"
+
+
+def _entrar(c, login):
+    r = c.get("/login", params={"user": login})          # redirige a "/": 200 si ve algo, 403 si todavía no tiene permisos
+    assert r.status_code in (200, 403)
+
+
 @pytest.fixture
-def cliente(pg_dsn, pg_schema):
-    engine = crear_engine(pg_dsn, pg_schema)
+def cliente(pg_dsn, pg_schema, pg_auth_schema, monkeypatch):
+    """Cliente ya logueado como owner (login `fake`, como en desarrollo)."""
+    monkeypatch.setattr(get_settings(), "owners", OWNER)
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
     with engine.begin() as conn:
         empresa_id, _ = cargar_ejemplo(conn)
-    with TestClient(crear_app(pg_dsn, pg_schema)) as c:
+    with TestClient(crear_app(pg_dsn, pg_schema, pg_auth_schema)) as c:
+        _entrar(c, OWNER)
         yield c, empresa_id
     with engine.begin() as conn:
         quitar_ejemplo(conn)
+        conn.execute(text("delete from auditoria"))
+        conn.execute(text("delete from usuario where login like '%.prueba'"))
+        conn.execute(text("delete from rol where nombre = 'lector'"))
     engine.dispose()
+
+
+@pytest.fixture
+def otro_cliente(pg_dsn, pg_schema, pg_auth_schema, cliente):
+    """Segundo navegador (otra sesión) sobre la misma app y base."""
+    with TestClient(crear_app(pg_dsn, pg_schema, pg_auth_schema)) as c2:
+        yield c2
 
 
 def test_la_lista_muestra_la_empresa_y_busca(cliente):
@@ -107,3 +133,81 @@ def test_la_web_rechaza_json_roto_y_cambios_de_identidad(cliente, pg_dsn, pg_sch
     r = c.post(f"/evento/{ev_id}", data={"datos": json.dumps({**datos, "op": "cambiar_capital"})})
     assert r.status_code == 400 and "no se pueden cambiar" in r.text
     assert c.get("/evento/99999999").status_code == 404
+
+
+# --- login y permisos -----------------------------------------------------------------------------------------
+
+def test_sin_login_redirige_al_login(pg_dsn, pg_schema, pg_auth_schema):
+    with TestClient(crear_app(pg_dsn, pg_schema, pg_auth_schema)) as c:
+        r = c.get("/", follow_redirects=False)
+        assert r.status_code in (302, 307) and r.headers["location"] == "/login"
+        assert c.get("/empresa/1", follow_redirects=False).status_code in (302, 307)
+
+
+def _dar_lector(pg_dsn, pg_schema, pg_auth_schema, login, permisos_rol):
+    from bora_empresas import permisos
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.begin() as conn:
+        permisos.registrar_ingreso(conn, login)
+        rol = conn.execute(text("insert into rol (nombre) values ('lector') on conflict (nombre) do update set nombre = 'lector' returning rol_id")).scalar_one()
+        conn.execute(text("delete from rol_permiso where rol_id = :r"), {"r": rol})
+        for p in permisos_rol:
+            conn.execute(text("insert into rol_permiso (rol_id, permiso) values (:r, :p)"), {"r": rol, "p": p})
+        permisos.asignar_rol(conn, login, "lector")
+    engine.dispose()
+
+
+def test_un_usuario_nuevo_entra_pero_no_ve_nada_hasta_que_le_dan_un_rol(cliente, otro_cliente):
+    _entrar(otro_cliente, SIN_PERMISOS)
+    r = otro_cliente.get("/")
+    assert r.status_code == 403 and "Sin permiso" in r.text and SIN_PERMISOS in r.text
+    assert otro_cliente.get(f"/empresa/{cliente[1]}").status_code == 403
+
+
+def test_el_lector_ve_la_ficha_con_documentos_enmascarados_y_sin_el_boton_corregir(cliente, otro_cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, empresa_id = cliente
+    _dar_lector(pg_dsn, pg_schema, pg_auth_schema, LECTOR, ["empresa.ver"])
+    _entrar(otro_cliente, LECTOR)
+    pagina = otro_cliente.get(f"/empresa/{empresa_id}").text
+    assert "Pedro Sosa" in pagina and "Corregir" not in pagina
+    assert "11111111" not in pagina and "22222222" not in pagina and "33333333" not in pagina and "*****111" in pagina
+    assert "11111111" not in otro_cliente.get(f"/empresa/{empresa_id}", params={"hasta": "2021-01-01"}).text
+    assert "11111111" in c.get(f"/empresa/{empresa_id}").text            # el owner sí los ve
+
+
+def test_con_permiso_de_documentos_los_ve(cliente, otro_cliente, pg_dsn, pg_schema, pg_auth_schema):
+    _dar_lector(pg_dsn, pg_schema, pg_auth_schema, LECTOR, ["empresa.ver", "persona.ver_documento"])
+    _entrar(otro_cliente, LECTOR)
+    assert "11111111" in otro_cliente.get(f"/empresa/{cliente[1]}").text
+
+
+def test_sin_el_permiso_el_backend_rechaza_corregir_aunque_se_arme_el_pedido_a_mano(cliente, otro_cliente, pg_dsn, pg_schema, pg_auth_schema):
+    import json
+    c, empresa_id = cliente
+    ev_id, datos = _evento_sede(pg_dsn, pg_schema, empresa_id)
+    _dar_lector(pg_dsn, pg_schema, pg_auth_schema, LECTOR, ["empresa.ver"])
+    _entrar(otro_cliente, LECTOR)
+    assert otro_cliente.get(f"/evento/{ev_id}").status_code == 403
+    r = otro_cliente.post(f"/evento/{ev_id}", data={"datos": json.dumps({**datos, "sede": "Hackeada 1"})})
+    assert r.status_code == 403
+    assert otro_cliente.post(f"/evento/{ev_id}/restaurar").status_code == 403
+    assert "Hackeada" not in c.get(f"/empresa/{empresa_id}").text
+
+
+def test_la_correccion_queda_a_nombre_del_usuario_logueado_y_se_audita(cliente, pg_dsn, pg_schema, pg_auth_schema):
+    import json
+    c, empresa_id = cliente
+    ev_id, datos = _evento_sede(pg_dsn, pg_schema, empresa_id)
+    c.post(f"/evento/{ev_id}", data={"datos": json.dumps({**datos, "sede": "Calle Web 9, CABA"})}, follow_redirects=False)
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.connect() as conn:
+        assert conn.execute(text("select corregido_por from evento where evento_id = :i"), {"i": ev_id}).scalar_one() == OWNER
+        fila = conn.execute(text("select login, accion, empresa_id, detalle from auditoria order by auditoria_id desc limit 1")).one()
+    engine.dispose()
+    assert fila[0] == OWNER and fila[1] == "evento.corregir" and fila[2] == empresa_id and fila[3]["evento_id"] == ev_id
+
+
+def test_el_owner_ve_su_usuario_y_el_boton_corregir(cliente):
+    c, empresa_id = cliente
+    pagina = c.get(f"/empresa/{empresa_id}").text
+    assert OWNER in pagina and "Cerrar sesión" in pagina and "/evento/" in pagina and "Corregir" in pagina

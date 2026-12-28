@@ -122,11 +122,14 @@ def test_las_migraciones_se_pueden_deshacer(pg_dsn):
     schema = f"test_{uuid.uuid4().hex[:10]}"
     engine = crear_engine(pg_dsn)
     try:
-        migrar(pg_dsn, schema)
-        command.downgrade(alembic_config(pg_dsn, schema), "base")
+        auth = f"{schema}_auth"
+        migrar(pg_dsn, schema, auth_schema=auth)
+        command.downgrade(alembic_config(pg_dsn, schema, auth), "base")
         assert inspect(engine).get_table_names(schema=schema) == ["alembic_version"]
-        migrar(pg_dsn, schema)
+        assert inspect(engine).get_table_names(schema=auth) == []
+        migrar(pg_dsn, schema, auth_schema=auth)
     finally:
         with engine.begin() as c:
             c.execute(t(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+            c.execute(t(f'DROP SCHEMA IF EXISTS "{schema}_auth" CASCADE'))
         engine.dispose()

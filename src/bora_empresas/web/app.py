@@ -1,48 +1,121 @@
 """Web app de bora_empresas (FastAPI + Jinja + Tailwind/HTMX por CDN, igual que bora_explorer).
 
-Por ahora es de solo lectura y sin login: el login con CAS y los permisos se portan después (docs/empresas.md 3.7).
+Login por CAS (o `fake` en desarrollo) y autorización por permisos (RBAC, docs/empresas.md 3.7): cada ruta pide su permiso en el
+backend; las plantillas usan `can()` solo para mostrar u ocultar. Un usuario nuevo entra sin permisos.
 """
+import json
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-import json
-
-from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import text
-from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
 
-from bora_empresas import consultas, correcciones, estado
+from bora_empresas import consultas, correcciones, permisos
+from bora_empresas.auth import NotAuthenticated, current_user, get_auth_backend
+from bora_empresas.auth_config import get_auth_settings
 from bora_empresas.config import get_settings
 from bora_empresas.db import crear_engine
+from fastapi.templating import Jinja2Templates
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-templates.env.filters["cuit"] = lambda v: f"{v[:2]}-{v[2:10]}-{v[10:]}" if v and len(str(v)) == 11 else (v or "—")
+templates.env.filters["cuit"] = lambda v: f"{v[:2]}-{v[2:10]}-{v[10:]}" if v and len(str(v)) == 11 and str(v).isdigit() else (v or "—")
 
 
-def crear_app(dsn: str | None = None, schema: str | None = None) -> FastAPI:
+@dataclass
+class Acceso:
+    """Quién es el usuario de este pedido y qué permisos tiene (se carga una vez por pedido)."""
+    login: str
+    permisos: frozenset[str]
+
+    def can(self, permiso: str) -> bool:
+        if permiso not in permisos.PERMISOS:
+            raise ValueError(f"permiso desconocido: {permiso!r}")
+        return permiso in self.permisos
+
+
+def acceso_actual(request: Request, login: str = Depends(current_user)) -> Acceso:
+    """Autenticado + permisos. La primera vez que el usuario entra en la sesión se crea (sin permisos) o se actualiza su ingreso."""
+    if getattr(request.state, "acceso", None) is None:
+        with request.app.state.engine.begin() as conn:
+            if not request.session.get("registrado"):
+                permisos.registrar_ingreso(conn, login, get_settings().owners_set)
+                request.session["registrado"] = True
+            request.state.acceso = Acceso(login, frozenset(permisos.permisos_de(conn, login)))
+    return request.state.acceso
+
+
+def requerir(permiso: str):
+    """Dependencia de ruta: 403 si el usuario no tiene el permiso. Es la defensa real; esconder botones no protege nada."""
+    if permiso not in permisos.PERMISOS:
+        raise ValueError(f"permiso desconocido: {permiso!r}")
+
+    def dependencia(acceso: Acceso = Depends(acceso_actual)) -> Acceso:
+        if not acceso.can(permiso):
+            raise HTTPException(403, f"No tenés el permiso «{permiso}»")
+        return acceso
+
+    return dependencia
+
+
+def render(request: Request, nombre: str, contexto: dict, status: int = 200):
+    acceso = getattr(request.state, "acceso", None)
+    contexto = {**contexto, "usuario": acceso.login if acceso else None, "can": acceso.can if acceso else (lambda p: False)}
+    return templates.TemplateResponse(request, nombre, contexto, status_code=status)
+
+
+def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: str | None = None) -> FastAPI:
     settings = get_settings()
     dsn = dsn or settings.dsn
     schema = schema or settings.schema_name
+    auth_schema = auth_schema or settings.auth_schema_name
+    auth_settings = get_auth_settings()
+    auth_backend = get_auth_backend(auth_settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if not dsn:
             raise RuntimeError("Falta BORA_EMPRESAS_DSN (ver .env.example).")
-        app.state.engine = crear_engine(dsn, schema)
+        app.state.engine = crear_engine(dsn, schema, auth_schema)
+        with app.state.engine.begin() as conn:
+            permisos.sincronizar_catalogo(conn)           # el catálogo de permisos sale del código
         yield
         app.state.engine.dispose()
 
     app = FastAPI(title="BORA Empresas", lifespan=lifespan)
+    app.add_middleware(SessionMiddleware, secret_key=auth_settings.session_secret_key, https_only=False)
 
-    @app.get("/")
+    @app.exception_handler(NotAuthenticated)
+    def ir_al_login(request: Request, exc: NotAuthenticated):
+        return RedirectResponse(url="/login")
+
+    @app.exception_handler(HTTPException)
+    def error_http(request: Request, exc: HTTPException):
+        if exc.status_code == 403:
+            return render(request, "sin_permiso.html", {"detalle": exc.detail}, 403)
+        return HTMLResponse(f"<h1>{exc.status_code}</h1><p>{exc.detail}</p>", status_code=exc.status_code)
+
+    # Entrada y salida del login: nunca piden estar logueado.
+    @app.get("/login")
+    def login(request: Request):
+        return auth_backend.login(request)
+
+    @app.get("/logout")
+    def logout(request: Request):
+        return auth_backend.logout(request)
+
+    protegido = APIRouter(dependencies=[Depends(acceso_actual)])
+
+    @protegido.get("/", dependencies=[Depends(requerir("empresa.ver"))])
     def lista(request: Request, q: str | None = None):
         with request.app.state.engine.connect() as conn:
             empresas = consultas.listar_empresas(conn, q)
-        return templates.TemplateResponse(request, "lista.html", {"empresas": empresas, "q": q or ""})
+        return render(request, "lista.html", {"empresas": empresas, "q": q or ""})
 
-    @app.get("/empresa/{empresa_id}")
+    @protegido.get("/empresa/{empresa_id}", dependencies=[Depends(requerir("empresa.ver"))])
     def ficha(request: Request, empresa_id: int, hasta: str | None = None):
         fecha = None
         if hasta:
@@ -50,13 +123,14 @@ def crear_app(dsn: str | None = None, schema: str | None = None) -> FastAPI:
                 fecha = date.fromisoformat(hasta).isoformat()
             except ValueError:
                 raise HTTPException(400, "La fecha tiene que ser AAAA-MM-DD") from None
+        ver_docs = request.state.acceso.can("persona.ver_documento")
         with request.app.state.engine.connect() as conn:
-            datos = consultas.obtener_empresa(conn, empresa_id)
+            datos = consultas.obtener_empresa(conn, empresa_id, ver_documentos=ver_docs)
             if datos is None:
                 raise HTTPException(404, "La empresa no existe")
             datos["hasta"] = fecha
-            datos["texto_a_fecha"] = estado.ficha_a_fecha(conn, empresa_id, fecha) if fecha else None
-        return templates.TemplateResponse(request, "empresa.html", datos)
+            datos["texto_a_fecha"] = consultas.ficha_a_fecha(conn, empresa_id, fecha, ver_docs) if fecha else None
+        return render(request, "empresa.html", datos)
 
     def _evento(conn, evento_id: int) -> dict:
         fila = conn.execute(text("select * from evento where evento_id = :i"), {"i": evento_id}).mappings().first()
@@ -65,36 +139,41 @@ def crear_app(dsn: str | None = None, schema: str | None = None) -> FastAPI:
         return dict(fila)
 
     def _form(request: Request, ev: dict, error: str | None = None, texto: str | None = None, status: int = 200):
-        return templates.TemplateResponse(
+        return render(
             request, "evento.html",
             {"ev": ev, "error": error, "texto": texto if texto is not None else correcciones.datos_a_texto(ev["datos"]),
              "original": correcciones.datos_a_texto(ev["datos_original"])},
-            status_code=status,
+            status,
         )
 
-    @app.get("/evento/{evento_id}")
+    @protegido.get("/evento/{evento_id}", dependencies=[Depends(requerir("evento.corregir"))])
     def ver_evento(request: Request, evento_id: int):
         with request.app.state.engine.connect() as conn:
             return _form(request, _evento(conn, evento_id))
 
-    @app.post("/evento/{evento_id}")
+    @protegido.post("/evento/{evento_id}", dependencies=[Depends(requerir("evento.corregir"))])
     def corregir(request: Request, evento_id: int, datos: str = Form(...), descartado: str | None = Form(None)):
+        login = request.state.acceso.login
         with request.app.state.engine.begin() as conn:
             ev = _evento(conn, evento_id)
             try:
-                nuevos = json.loads(datos)
-                correcciones.corregir_evento(conn, evento_id, settings.usuario_dev, datos=nuevos, descartado=descartado is not None)
+                correcciones.corregir_evento(conn, evento_id, login, datos=json.loads(datos), descartado=descartado is not None)
             except (json.JSONDecodeError, correcciones.CorreccionInvalida) as exc:
                 return _form(request, ev, error=str(exc), texto=datos, status=400)
+            permisos.auditar(conn, login, "evento.corregir", ev["empresa_id"],
+                             {"evento_id": evento_id, "aviso": ev["aviso_id_bora"], "clase": ev["clase"], "descartado": descartado is not None})
         return RedirectResponse(f"/empresa/{ev['empresa_id']}", status_code=303)
 
-    @app.post("/evento/{evento_id}/restaurar")
+    @protegido.post("/evento/{evento_id}/restaurar", dependencies=[Depends(requerir("evento.corregir"))])
     def restaurar(request: Request, evento_id: int):
+        login = request.state.acceso.login
         with request.app.state.engine.begin() as conn:
             ev = _evento(conn, evento_id)
             correcciones.restaurar_evento(conn, evento_id)
+            permisos.auditar(conn, login, "evento.restaurar", ev["empresa_id"], {"evento_id": evento_id, "aviso": ev["aviso_id_bora"], "clase": ev["clase"]})
         return RedirectResponse(f"/empresa/{ev['empresa_id']}", status_code=303)
 
+    app.include_router(protegido)
     return app
 
 

@@ -1,4 +1,4 @@
-"""Comandos: `check-db`, `migrar`, `cargar-ejemplo` y `web` (se corren con `uv run python -m bora_empresas <comando>`)."""
+"""Comandos: `check-db`, `migrar`, `cargar-ejemplo` y `web`, `usuarios` y `asignar-rol` (se corren con `uv run python -m bora_empresas <comando>`)."""
 
 import argparse
 import sys
@@ -6,6 +6,7 @@ import uuid
 
 from sqlalchemy import text
 
+from bora_empresas import permisos
 from bora_empresas.config import get_settings
 from bora_empresas.db import crear_engine, describir_conexion, migrar
 
@@ -31,6 +32,30 @@ def _check_db(dsn: str) -> int:
         return 1
     print("Puede crear y borrar schemas y tablas: OK")
     return 0
+
+
+def _usuarios(settings, args) -> int:
+    engine = crear_engine(settings.dsn, settings.schema_name, settings.auth_schema_name)
+    try:
+        with engine.begin() as conn:
+            if args.comando == "asignar-rol":
+                if args.quitar:
+                    permisos.quitar_rol(conn, args.login, args.rol)
+                else:
+                    permisos.asignar_rol(conn, args.login, args.rol)
+                print(f"Listo: {args.login} {'ya no tiene' if args.quitar else 'tiene'} el rol {args.rol!r}.")
+                return 0
+            filas = conn.execute(text(
+                "select u.login, u.activo, coalesce(string_agg(r.nombre, ', ' order by r.nombre), '(sin roles)') as roles, u.ultimo_ingreso "
+                "from usuario u left join usuario_rol ur using (usuario_id) left join rol r using (rol_id) group by u.usuario_id order by u.login"))
+            for f in filas:
+                print(f"{f.login:30} {'activo' if f.activo else 'INACTIVO':9} {f.roles:20} último ingreso: {f.ultimo_ingreso:%d/%m/%Y %H:%M}" if f.ultimo_ingreso else f"{f.login:30} {f.roles}")
+        return 0
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    finally:
+        engine.dispose()
 
 
 def _cargar_ejemplo(dsn: str, schema: str, quitar: bool, simular_cambio: bool = False) -> int:
@@ -60,6 +85,11 @@ def main(argv: list[str] | None = None) -> int:
     ejemplo = sub.add_parser("cargar-ejemplo", help="carga (o con --quitar, borra) una empresa SINTÉTICA para ver la web app")
     ejemplo.add_argument("--quitar", action="store_true")
     ejemplo.add_argument("--simular-cambio", action="store_true", help="además, simula que cambió el parseo de un aviso (ficha desactualizada)")
+    sub.add_parser("usuarios", help="lista los usuarios con sus roles")
+    rol = sub.add_parser("asignar-rol", help="asigna (o con --quitar, saca) un rol a un usuario que ya ingresó alguna vez")
+    rol.add_argument("login")
+    rol.add_argument("rol")
+    rol.add_argument("--quitar", action="store_true")
     web = sub.add_parser("web", help="levanta la web app (BORA_EMPRESAS_DSN)")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8001)
@@ -78,8 +108,14 @@ def main(argv: list[str] | None = None) -> int:
 
         uvicorn.run("bora_empresas.web.app:app_desde_entorno", factory=True, host=args.host, port=args.port)
         return 0
-    migrar(settings.dsn, settings.schema_name)
-    print(f"Migraciones aplicadas en el schema {settings.schema_name!r}.")
+    if args.comando in ("usuarios", "asignar-rol"):
+        return _usuarios(settings, args)
+    migrar(settings.dsn, settings.schema_name, auth_schema=settings.auth_schema_name)
+    engine = crear_engine(settings.dsn, settings.schema_name, settings.auth_schema_name)
+    with engine.begin() as conn:
+        permisos.sincronizar_catalogo(conn)
+    engine.dispose()
+    print(f"Migraciones aplicadas en los schemas {settings.schema_name!r} y {settings.auth_schema_name!r}; catálogo de permisos al día.")
     return 0
 
 
