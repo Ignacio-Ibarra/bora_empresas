@@ -3,12 +3,13 @@
 Por ahora es de solo lectura y sin login: el login con CAS y los permisos se portan después (docs/empresas.md 3.7).
 """
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
-from bora_empresas import consultas
+from bora_empresas import consultas, estado
 from bora_empresas.config import get_settings
 from bora_empresas.db import crear_engine
 
@@ -38,11 +39,19 @@ def crear_app(dsn: str | None = None, schema: str | None = None) -> FastAPI:
         return templates.TemplateResponse(request, "lista.html", {"empresas": empresas, "q": q or ""})
 
     @app.get("/empresa/{empresa_id}")
-    def ficha(request: Request, empresa_id: int):
+    def ficha(request: Request, empresa_id: int, hasta: str | None = None):
+        fecha = None
+        if hasta:
+            try:
+                fecha = date.fromisoformat(hasta).isoformat()
+            except ValueError:
+                raise HTTPException(400, "La fecha tiene que ser AAAA-MM-DD") from None
         with request.app.state.engine.connect() as conn:
             datos = consultas.obtener_empresa(conn, empresa_id)
-        if datos is None:
-            raise HTTPException(404, "La empresa no existe")
+            if datos is None:
+                raise HTTPException(404, "La empresa no existe")
+            datos["hasta"] = fecha
+            datos["texto_a_fecha"] = estado.ficha_a_fecha(conn, empresa_id, fecha) if fecha else None
         return templates.TemplateResponse(request, "empresa.html", datos)
 
     return app

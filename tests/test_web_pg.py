@@ -51,3 +51,15 @@ def test_cargar_ejemplo_dos_veces_no_duplica(pg_dsn, pg_schema):
             quitar_ejemplo(conn)
     finally:
         engine.dispose()
+
+
+def test_la_ficha_a_una_fecha_anterior_no_muestra_los_cambios_posteriores(cliente):
+    c, empresa_id = cliente
+    antes = c.get(f"/empresa/{empresa_id}", params={"hasta": "2021-01-01"})
+    assert antes.status_code == 200 and "Ficha al 2021-01-01" in antes.text
+    assert "Calle Uno 100" in antes.text and "Calle Tres 3, CABA" not in antes.text.split("Personas")[0]
+
+
+def test_fecha_mal_escrita_da_400(cliente):
+    c, empresa_id = cliente
+    assert c.get(f"/empresa/{empresa_id}", params={"hasta": "ayer"}).status_code == 400
