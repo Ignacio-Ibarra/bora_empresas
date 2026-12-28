@@ -5,6 +5,7 @@ import sys
 import uuid
 
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 
 from bora_empresas import permisos
 from bora_empresas.config import get_settings
@@ -54,6 +55,11 @@ def _usuarios(settings, args) -> int:
     except ValueError as exc:
         print(f"Error: {exc}")
         return 1
+    except ProgrammingError as exc:
+        if "does not exist" in str(exc.orig):
+            print("Faltan las tablas de usuarios: corré primero `uv run python -m bora_empresas migrar`.")
+            return 1
+        raise
     finally:
         engine.dispose()
 
