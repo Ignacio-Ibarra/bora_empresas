@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex items-center justify-between mb-4">
+    <h1 class="text-lg font-semibold">Empresas</h1>
+    <form method="get" class="flex gap-2">
+        <input type="search" name="q" value="{{ q }}" placeholder="Razón social o CUIT"
+               class="border border-gray-300 rounded px-3 py-1.5 text-sm w-64">
+        <button class="bg-blue-600 text-white rounded px-3 py-1.5 text-sm">Buscar</button>
+    </form>
+</div>
+{% if empresas %}
+<div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+<table class="w-full text-sm">
+    <thead class="bg-gray-50 text-gray-500 text-xs uppercase">
+        <tr><th class="text-left px-4 py-2">Razón social</th><th class="text-left px-4 py-2">CUIT</th>
+            <th class="text-left px-4 py-2">Origen</th><th class="text-right px-4 py-2">Avisos</th>
+            <th class="text-left px-4 py-2">Ficha</th></tr>
+    </thead>
+    <tbody class="divide-y divide-gray-100">
+    {% for e in empresas %}
+        <tr class="hover:bg-gray-50">
+            <td class="px-4 py-2"><a class="text-blue-700 hover:underline" href="/empresa/{{ e.empresa_id }}">{{ e.razon_social or "(sin nombre)" }}</a></td>
+            <td class="px-4 py-2 font-mono text-xs">{{ e.cuit | cuit }}</td>
+            <td class="px-4 py-2 text-gray-500">{{ e.origen }}</td>
+            <td class="px-4 py-2 text-right">{{ e.avisos }}</td>
+            <td class="px-4 py-2 text-gray-500">
+                {% if e.calculada_en %}{{ e.avisos_usados }} de {{ e.avisos_total }} avisos{% else %}sin calcular{% endif %}
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="text-gray-500 text-sm">No hay empresas{% if q %} que coincidan con la búsqueda{% endif %}.
+   Para ver algo con datos sintéticos: <code class="bg-gray-100 px-1 rounded">uv run python -m bora_empresas cargar-ejemplo</code>.</p>
+{% endif %}
+{% endblock %}

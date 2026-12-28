@@ -12,8 +12,10 @@ class BaseNoEsDePruebas(RuntimeError):
     """Se intentó correr algo destructivo contra una base cuyo nombre no termina en _test."""
 
 
-def crear_engine(dsn: str) -> Engine:
-    return create_engine(dsn, pool_pre_ping=True)
+def crear_engine(dsn: str, schema: str | None = None) -> Engine:
+    """Engine de SQLAlchemy; con `schema`, las tablas sin calificar se buscan en ese schema (search_path)."""
+    opciones = {"connect_args": {"options": f"-csearch_path={schema}"}} if schema else {}
+    return create_engine(dsn, pool_pre_ping=True, **opciones)
 
 
 def exigir_base_de_prueba(dsn: str) -> None:

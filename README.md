@@ -120,6 +120,19 @@ Con Alembic, escritas a mano (sin autogenerate), en `src/bora_empresas/migration
 configuración, por eso los tests pueden migrar a uno distinto en cada corrida. Para ver el SQL sin conectarse:
 `uv run alembic upgrade head --sql`.
 
+## Web app (desarrollo)
+
+FastAPI + Jinja + Tailwind/HTMX, el mismo stack que `bora_explorer`. Por ahora es de solo lectura y sin login (el login con
+CAS y los permisos vienen después). Usa `BORA_EMPRESAS_DSN` (la base `bora_dev`):
+
+```bash
+uv run python -m bora_empresas migrar            # si todavía no aplicaste las migraciones
+uv run python -m bora_empresas cargar-ejemplo    # empresa SINTÉTICA para tener algo que ver (--quitar la borra)
+uv run python -m bora_empresas web               # http://127.0.0.1:8001
+```
+
+Pantallas: `/` (lista con búsqueda) y `/empresa/<id>` (ficha, personas, avisos y eventos).
+
 ## Convención de herramientas
 
 Instalar y manejar paquetes con `uv` (`uv sync`, `uv add <paquete>`, `uv add --dev <paquete>`) y ejecutar todo con `uv run`
