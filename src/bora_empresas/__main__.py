@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     with engine.begin() as conn:
         permisos.sincronizar_catalogo(conn)
     engine.dispose()
-    print(f"Migraciones aplicadas en los schemas {settings.schema_name!r} y {settings.auth_schema_name!r}; catálogo de permisos al día.")
+    print(f"Migraciones aplicadas en los schemas {settings.schema_name!r}, {settings.auth_schema_name!r} y los del núcleo (personas, domicilios, partes); catálogo de permisos al día.")
     return 0
 
 

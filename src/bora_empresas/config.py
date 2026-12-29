@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     pipeline_token: str | None = None
     # Si la web levanta el hilo que procesa los pedidos de alta (necesita pipeline_url y pipeline_token). Un solo proceso web.
     pedidos_worker: bool = True
+    # Schemas del núcleo del modelo (docs/plan_nucleo.md): personas físicas, domicilios, y partes con sus vínculos.
+    personas_schema_name: str = "personas"
+    domicilios_schema_name: str = "domicilios"
+    partes_schema_name: str = "partes"
     # Schema de usuarios, roles y permisos (RBAC): aparte del de la aplicación.
     auth_schema_name: str = "auth"
     # Logins (los del CAS) que reciben el rol owner al ingresar, separados por coma. Todo otro usuario entra sin permisos.

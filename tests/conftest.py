@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from bora_empresas.config import get_settings
-from bora_empresas.db import crear_engine, exigir_base_de_prueba, migrar
+from bora_empresas.db import NUCLEO, crear_engine, exigir_base_de_prueba, migrar
 
 
 @pytest.fixture(scope="session")
@@ -32,7 +32,8 @@ def pg_schema(pg_dsn, pg_engine):
     yield schema
     with pg_engine.begin() as conn:
         conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}_auth" CASCADE'))
+        for extra in ("auth", *NUCLEO):
+            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}_{extra}" CASCADE'))
 
 
 @pytest.fixture(scope="session")
@@ -45,7 +46,7 @@ def conn(pg_engine, pg_schema, pg_auth_schema):
     """Conexión con una transacción que se deshace al terminar el test: los tests no se pisan entre sí."""
     with pg_engine.connect() as connection:
         transaccion = connection.begin()
-        connection.execute(text(f'SET LOCAL search_path TO "{pg_schema}", "{pg_auth_schema}"'))
+        connection.execute(text(f'SET LOCAL search_path TO "{pg_schema}", "{pg_auth_schema}", "{pg_schema}_personas", "{pg_schema}_domicilios", "{pg_schema}_partes"'))
         yield connection
         transaccion.rollback()
 

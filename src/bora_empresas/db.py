@@ -12,9 +12,28 @@ class BaseNoEsDePruebas(RuntimeError):
     """Se intentó correr algo destructivo contra una base cuyo nombre no termina en _test."""
 
 
+NUCLEO = ("personas", "domicilios", "partes")
+
+
+def schemas_nucleo(schema: str) -> dict[str, str]:
+    """Nombre real de los schemas del núcleo (personas, domicilios, partes) para la aplicación en `schema`.
+
+    En producción son los de la configuración; si `schema` es otro (los tests migran a un schema propio por corrida) cada uno se
+    prefija con él (`test_ab12_personas`), así los schemas de una corrida se crean y se borran juntos.
+    """
+    from bora_empresas.config import get_settings
+
+    cfg = get_settings()
+    if schema == cfg.schema_name:
+        return {n: getattr(cfg, f"{n}_schema_name") for n in NUCLEO}
+    return {n: f"{schema}_{n}" for n in NUCLEO}
+
+
 def crear_engine(dsn: str, schema: str | None = None, auth_schema: str | None = None) -> Engine:
-    """Engine de SQLAlchemy; con `schema` (y `auth_schema`), las tablas sin calificar se buscan en esos schemas (search_path)."""
-    ruta = ",".join(x for x in (schema, auth_schema) if x)
+    """Engine de SQLAlchemy; con `schema` (y `auth_schema`), las tablas sin calificar se buscan en esos schemas (search_path),
+    junto con los del núcleo."""
+    nucleo = schemas_nucleo(schema).values() if schema else ()
+    ruta = ",".join(x for x in (schema, auth_schema, *nucleo) if x)
     opciones = {"connect_args": {"options": f"-csearch_path={ruta}"}} if ruta else {}
     return create_engine(dsn, pool_pre_ping=True, **opciones)
 

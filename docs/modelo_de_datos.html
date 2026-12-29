@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>bora_empresas: modelo de datos</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f9fafb; color: #111827; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; } h3 { font-size: .95rem; margin: 22px 0 8px; } h2 { font-size: 1.1rem; margin: 32px 0 8px; }
+  p, li { font-size: .9rem; line-height: 1.5; color: #374151; }
+  .caja { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; background: #fff; }
+  th, td { border: 1px solid #e5e7eb; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f3f4f6; } code { background: #f3f4f6; padding: 0 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>bora_empresas: modelo de datos</h1>
+<p>Estado al 29/12/2026 (migraciones 0001 a 0006), sacado de la base real. Dos schemas de Postgres: <code>empresas</code> (la aplicación) y <code>auth</code> (usuarios y permisos).
+Diseño y decisiones: <a href="empresas.md">empresas.md</a>. Los diagramas se dibujan con Mermaid (se carga desde internet).</p>
+
+<h2>Schema <code>empresas</code></h2>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    empresa ||--o{ empresa_aviso : "tiene"
+    empresa ||--o{ evento : "tiene"
+    empresa ||--o{ persona : "tiene"
+    empresa ||--o| ficha_vigente : "su ficha"
+    empresa ||--o{ pedido : "se pide"
+    empresa |o--o{ empresa : "fusionada_en"
+    empresa_aviso ||--o{ evento : "cita (aviso_id_bora)"
+
+    empresa {
+        bigint empresa_id PK
+        varchar cuit UK "puede ser NULL"
+        text razon_social "sigue a la denominacion vigente"
+        text tipo_sociedad
+        text origen "constitucion_reciente | alta_manual"
+        timestamptz alta_en
+        text alta_por "login"
+        bigint fusionada_en FK
+    }
+    empresa_aviso {
+        text aviso_id_bora PK
+        bigint empresa_id FK
+        date fecha_publicado
+        text rubro
+        text_array asuntos
+        text tipo "constitucion | modificacion | rectificacion ..."
+        text fuente_tipo
+        text estado "ok | pending | failed | skipped ..."
+        text rectifica
+        text parseo_hash
+    }
+    evento {
+        bigint evento_id PK
+        bigint empresa_id FK
+        text aviso_id_bora FK
+        int ordinal "UK con empresa y aviso"
+        int orden
+        text clase
+        date fecha_efectiva
+        text hash_origen
+        jsonb datos_original "lo que salio del parseo"
+        jsonb datos "vigente, o la correccion"
+        text corregido_por
+        timestamptz corregido_en
+        bool descartado
+    }
+    persona {
+        bigint persona_id PK
+        bigint empresa_id FK
+        text nombre
+        bigint dni
+        bigint cuit
+        bool ambigua
+        text nombre_original
+        bigint dni_original
+        bigint cuit_original
+        text corregido_por
+        timestamptz corregido_en
+    }
+    ficha_vigente {
+        bigint empresa_id PK, FK
+        timestamptz calculada_en
+        int avisos_usados
+        int avisos_total
+        text huella_entrada
+        jsonb ficha
+        text texto
+        text_array advertencias
+        text sincronizacion "al_dia | desactualizada"
+        jsonb sincronizacion_detalle
+        timestamptz sincronizada_en
+    }
+    pedido {
+        bigint pedido_id PK
+        bigint empresa_id FK
+        varchar cuit
+        text razon_social
+        text id_aviso
+        text tipo "alta | actualizacion"
+        text estado "queued | processing | ok | failed | needs_action | unsupported"
+        text pedido_por "login"
+        timestamptz creado_en
+        timestamptz terminado_en
+        text mensaje
+        numeric costo_usd
+    }
+</pre></div>
+
+<h2>Schema <code>auth</code></h2>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    usuario ||--o{ usuario_rol : "tiene"
+    rol ||--o{ usuario_rol : "se asigna"
+    rol ||--o{ rol_permiso : "incluye"
+    permiso ||--o{ rol_permiso : "se da por"
+
+    usuario {
+        bigint usuario_id PK
+        text login UK "el del CAS"
+        text nombre
+        bool activo
+        timestamptz creado_en
+        timestamptz ultimo_ingreso
+    }
+    rol {
+        bigint rol_id PK
+        text nombre UK
+    }
+    permiso {
+        text permiso PK "sale del codigo (permisos.py)"
+        text descripcion
+    }
+    usuario_rol {
+        bigint usuario_id PK, FK
+        bigint rol_id PK, FK
+    }
+    rol_permiso {
+        bigint rol_id PK, FK
+        text permiso PK, FK
+    }
+    auditoria {
+        bigint auditoria_id PK
+        text login "texto, no FK"
+        text accion
+        bigint empresa_id "sin FK: otro schema"
+        jsonb detalle
+        timestamptz en
+    }
+</pre></div>
+
+
+<h2>Fuentes que hoy están en bora_explorer (todavía no conectadas)</h2>
+<p>Cada fuente será <b>un schema propio</b> en la misma base (<code>rns</code>, <code>padron</code>, <code>inpi</code>, <code>dominios</code>, <code>geocoding</code>, <code>bup</code>, <code>enrichment</code>, <code>historia</code>),
+con su job y su app. Hoy son archivos SQLite del explorer y se cruzan con los avisos por <code>aviso_id_bora</code> y con las empresas por <code>cuit</code>;
+al portarlas pasan a <code>JOIN</code> comunes. Las tablas de abajo son las <b>actuales</b> (copiadas de <code>sources/*.py</code>); al portarlas cambian los tipos
+(TEXT de fecha a <code>date</code>/<code>timestamptz</code>, JSON en TEXT a <code>jsonb</code>) pero no la forma. Las líneas punteadas son cruces por clave, sin clave foránea entre schemas.</p>
+
+<h3>Vista general: cómo se cruzan con <code>empresas</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    empresa_aviso ||..o{ RNS_VALIDATED : "aviso_id_bora"
+    empresa_aviso ||..o{ PADRON_VALIDATED : "aviso_id_bora"
+    empresa_aviso ||..o{ INPI_MARCAS : "aviso_id_bora"
+    empresa_aviso ||..o{ DOMINIOS_CRUCES : "aviso_id_bora"
+    empresa_aviso ||..o| GEOCODED_AVISOS : "aviso_id_bora"
+    empresa_aviso ||..o| ENRICH_CACHE : "aviso_id_bora"
+    empresa_aviso ||..o| VERIFICACIONES : "aviso_id_bora"
+    empresa_aviso ||..o{ BUP_RELACIONADOS : "aviso_id_bora"
+    empresa ||..o{ RNS_SOCIEDADES : "cuit"
+    empresa ||..o{ PADRON : "cuit"
+    empresa ||..o{ DOMINIOS_ESTADO : "cuit"
+    persona ||..o{ BUP_PERSONAS : "dni o cuit"
+    RNS_VALIDATED {
+        text cuit "CUIT validado del aviso"
+    }
+    PADRON_VALIDATED {
+        text cuit "CUIT validado del aviso"
+    }
+    INPI_MARCAS {
+        text cuit "solo con CUIT validado"
+    }
+    DOMINIOS_CRUCES {
+        text cuit "empresa, socio o director"
+    }
+    BUP_RELACIONADOS {
+        text identificacion "DNI o CUIT de la persona"
+    }
+</pre></div>
+
+<h3>RNS (Registro Nacional de Sociedades) · schema <code>rns</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    sociedades {
+        int cuit
+        text razon_social
+        text fecha_hora_contrato_social
+        text fecha_contrato_parsed "ISO, acota los candidatos"
+        text tipo_societario
+        text fecha_hora_actualizacion
+        int numero_inscripcion
+        text dom_fiscal_ "provincia, localidad, calle, numero, piso, depto, cp, estado"
+        text dom_legal_ "mismas ocho columnas"
+        text actividad_ "codigo, descripcion, orden, estado, vigencia"
+        text row_hash UK
+    }
+    rns_index {
+        int idx PK "columna de la matriz TF-IDF"
+        text razon_social
+        text fecha_contrato_parsed
+    }
+    rns_matches {
+        text aviso_id_bora PK
+        text razon_social_rns PK
+        text razon_social_aviso
+        text cuit
+        real score
+        text computed_at
+        text fecha_aviso
+    }
+    rns_computed {
+        text aviso_id_bora PK
+        text computed_at
+    }
+    rns_validated {
+        text aviso_id_bora PK
+        text cuit
+        text razon_social_rns
+        text razon_social_aviso
+        text fecha_aviso
+        text validated_at
+    }
+    rns_metadata {
+        text key PK
+        text value
+    }
+    sociedades }o..o{ rns_index : "razon_social"
+    rns_index ||..o{ rns_matches : "candidatos"
+    rns_matches }o--o| rns_validated : "se valida uno por aviso"
+    rns_computed ||--o{ rns_matches : "aviso ya calculado"
+</pre></div>
+
+<h3>Padrón ARCA · schema <code>padron</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    padron_control ||--o{ padron : "id_carga"
+    padron_control ||--o{ padron_rechazos : "id_carga"
+    padron ||--o| padron_index : "cuit (columna de la matriz)"
+    padron ||--o| padron_fecha_rns : "cuit"
+    padron ||--o{ padron_matches : "cuit"
+    padron_matches }o--o| padron_validated : "se valida uno por aviso"
+    padron_computed ||--o{ padron_matches : "aviso ya calculado"
+
+    padron {
+        text cuit PK
+        text denominacion
+        text denominacion_norm
+        text imp_ganancias
+        text imp_iva
+        text monotributo
+        text integrante_soc
+        text empleador
+        text actividad_monotributo
+        int cuit_dv_valido
+        text fecha_archivo
+        int id_carga FK
+    }
+    padron_control {
+        int id_carga PK
+        text fecha_ejecucion
+        text estado
+        text url
+        text hash_contenido
+        text fecha_archivo
+        int registros_leidos
+        int registros_cargados
+        int registros_rechazados
+        real duracion_seg
+    }
+    padron_rechazos {
+        int id_carga FK
+        int nro_linea
+        text linea
+        text motivo
+    }
+    padron_index {
+        int idx PK
+        text cuit
+    }
+    padron_fecha_rns {
+        text cuit PK
+        text fecha "copia de la fecha de contrato del RNS"
+    }
+    padron_matches {
+        text aviso_id_bora PK
+        text cuit PK
+        text razon_social_aviso
+        text denominacion_padron
+        real score
+        int distancia "Levenshtein: desempata"
+        text fecha_aviso
+        text computed_at
+    }
+    padron_computed {
+        text aviso_id_bora PK
+        int id_carga_indice
+    }
+    padron_validated {
+        text aviso_id_bora PK
+        text cuit
+        text denominacion_padron
+        text razon_social_aviso
+        text fecha_aviso
+        text validated_at
+    }
+    padron_metadata {
+        text key PK
+        text value
+    }
+</pre></div>
+
+<p>La validación es cruzada: lo que se valida en <code>rns_validated</code> se propaga a <code>padron_validated</code> y al revés (hoy son dos archivos sin transacción; en un solo Postgres es una transacción).</p>
+
+<h3>INPI (marcas) · schema <code>inpi</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    inpi_consultas ||--o{ inpi_marcas : "aviso_id_bora"
+    inpi_consultas {
+        text aviso_id_bora PK
+        text consulta "nombre buscado"
+        text cuits "JSON: CUIT validados"
+        int total_api
+        int leidas
+        int truncada
+        int confirmadas
+        text consultado_at
+        text modo "automatica | manual"
+    }
+    inpi_marcas {
+        text aviso_id_bora PK
+        int acta PK
+        text denominacion
+        int clase
+        text tipo_marca
+        text estado
+        text numero_resolucion
+        text fecha_ingreso
+        text fecha_vencimiento
+        text titulares "crudo del portal"
+        text cuit "el del aviso entre los titulares"
+        text fuente_cuit "rns | padron | rns+padron"
+        text consultado_at
+    }
+</pre></div>
+
+<h3>Dominios web · schema <code>dominios</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    dominios_ediciones ||--o{ dominios_registros : "fecha_edicion"
+    dominios_registros }o--|| dominios_estado : "se reduce por dominio"
+    dominios_estado ||--o{ dominios_cruces : "dominio"
+    dominios_ediciones {
+        text fecha PK
+        text estado "ok | sin_edicion | error"
+        int n_registros
+        int paginas
+        text pdf_sha256
+        text advertencias
+        text error
+        int intentos
+        text consultado_at
+    }
+    dominios_registros {
+        int id PK
+        text fecha_edicion UK
+        text operacion UK
+        text dominio UK
+        text sufijo
+        text titular
+        text documento_tipo
+        text documento_numero
+        text cuit
+        int cuit_valido
+        text fecha_desde
+        text fecha_hasta
+        int pagina
+    }
+    dominios_estado {
+        text dominio PK "derivado"
+        text titular
+        text documento_tipo
+        text documento_numero
+        text cuit
+        text ultima_operacion
+        text ultima_edicion
+        text primer_desde
+        int transferido
+    }
+    dominios_cruces {
+        text aviso_id_bora PK "derivado"
+        text dominio PK
+        text cuit PK
+        text rol PK "empresa | socio | director"
+        text nombre
+        text cruzado_at
+    }
+</pre></div>
+
+<h3>Calidad BUP · schema <code>bup</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    extracciones }o..o{ bup_personas : "DNI o CUIT"
+    relacionados }o--|| bup_personas : "id_persona"
+    bup_processed ||..o{ extracciones : "aviso_id_bora"
+    bup_processed ||..o{ relacionados : "aviso_id_bora"
+    extracciones {
+        text aviso_id_bora PK
+        text tipo_relacion PK
+        text tipo_identificacion PK
+        text identificacion PK "DNI o CUIT extraido del aviso"
+    }
+    relacionados {
+        text aviso_id_bora PK
+        text tipo_relacion PK
+        text id_persona PK
+        text tipo_identificacion
+        text identificacion
+        text matched_at
+    }
+    bup_personas {
+        text id_persona PK "espejo de la Tabla B de Oracle"
+        text cuit
+        text dni
+        int novedad "0 sin cambio, 1 nueva o modificada, -1 eliminada"
+        text synced_at
+    }
+    bup_processed {
+        text aviso_id_bora PK
+        text processed_at
+    }
+</pre></div>
+
+<h3>Geocoding · schema <code>geocoding</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    geocoded_avisos }o--|| geocode_cache : "address_key"
+    geocode_log }o--|| geocode_cache : "address_key"
+    geocode_cache {
+        text address_key PK
+        text result_json
+        text provider "nominatim | usig | google"
+        text queried_at
+    }
+    geocoded_avisos {
+        text aviso_id_bora PK
+        text address_key FK
+    }
+    geocode_log {
+        int id PK
+        text logged_at
+        text origen "lote | individual | regeocodificar | manual"
+        text aviso_id_bora
+        text company_address "sin limpiar"
+        text address_key
+        text consulta
+        text parametros_json
+        text sdk_version
+        int ok
+        text error
+        text respuesta_json "respuesta completa con el trace"
+    }
+</pre></div>
+
+<h3>Enrichment · schema <code>enrichment</code> e Historia · schema <code>historia</code></h3>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    verificaciones ||--o{ grupo_historia : "aviso_id_bora"
+    enrich_cache {
+        text aviso_id_bora PK
+        text company_name
+        text result_json
+        text raw_response_json
+        text queried_at
+    }
+    verificaciones {
+        text aviso_id_bora PK
+        text estado "pendiente | verificado | sin_aviso_en_timeline"
+        int intentos
+        text consulta
+        text estado_busqueda
+        int n_coincidentes
+        text razon_social
+        text asuntos_propio "JSON"
+        int n_anteriores
+        text asuntos_anteriores "JSON"
+        int n_anteriores_constitucion
+        text fecha_aviso
+        text tipo_regex
+        int tiene_company_address
+        text tipo_final
+        text fuente "asuntos | historia_previa | regex"
+        text motivo
+        text error
+    }
+    grupo_historia {
+        text aviso_id_bora PK
+        text id_aviso_miembro PK
+        text fecha_publicado
+        text denominacion
+        text asuntos "JSON"
+    }
+</pre></div>
+<p>Falta además <code>archive</code> (texto y parseo de cada aviso, <code>llm_usage</code>) y <code>pipeline</code> (cola de trabajo), que hoy son <code>archive.db</code> y <code>bora.db</code> y pasan a Postgres en una etapa propia (ver <a href="empresas.md">empresas.md</a>, 3.2).
+Los <i>grupos de avisos</i> (<code>sources/grupos.py</code>) no tienen tabla: se calculan.</p>
+
+<h2>Modelo objetivo del núcleo (rama <code>modelo-nucleo</code>, en stub)</h2>
+<p>Propuesta aprobada el 29/12/2026, <b>todavía sin implementar</b> (plan y estado en <a href="plan_nucleo.md">plan_nucleo.md</a>). Los vínculos, domicilios, nombres y
+atributos son <b>períodos</b> (<code>desde</code>/<code>hasta</code>, vacío = vigente) y son <b>derivados</b> de los eventos al consolidar. Los eventos siguen siendo la fuente de verdad.
+Cada tabla con vigencia lleva <code>tipo_fuente</code> (clave a <code>tipos_fuente</code>) y <code>fuente_ref</code>.</p>
+<div class="caja"><pre class="mermaid">
+erDiagram
+    personas_fisicas ||--o| partes : "persona_id"
+    empresas ||--o| partes : "empresa_id (empresa socia)"
+    partes ||--o{ vinculos : "parte_id"
+    empresas ||--o{ vinculos : "empresa_id"
+    empresas ||--o{ empresas_nombres : "tiene"
+    razones_sociales ||--o{ empresas_nombres : "es el nombre"
+    empresas ||--o{ empresas_atributos : "tiene"
+    partes ||--o{ domicilios_partes : "parte_id"
+    domicilios ||--o{ domicilios_partes : "domicilio_id"
+    empresas ||--o| ficha_vigente : "derivada de bora_consolidacion"
+    tipos_fuente ||--o{ vinculos : "tipo_fuente"
+
+    personas_fisicas {
+        bigint persona_id PK
+        varchar cuit UK "parcial, no nulo"
+        bigint dni UK "parcial, no nulo"
+        text nombre
+        date fecha_nacimiento
+        text identidad "documento | local"
+        bigint empresa_local_id FK "solo si es local"
+    }
+    empresas {
+        bigint empresa_id PK
+        varchar cuit UK "nulo: en formacion"
+        date fecha_constitucion "nulo: dato desconocido"
+    }
+    razones_sociales {
+        bigint razon_social_id PK
+        text razon_social
+        text razon_social_normalizada UK
+    }
+    empresas_nombres {
+        bigint empresa_nombre_id PK
+        bigint empresa_id FK
+        bigint razon_social_id FK
+        text tipo_fuente FK
+        text fuente_ref
+        date desde
+        date hasta "EXCLUDE: sin superposicion"
+    }
+    empresas_atributos {
+        bigint empresa_atributo_id PK
+        bigint empresa_id FK
+        text atributo "objeto, capital, plazo, cierre, jurisdiccion"
+        jsonb valor
+        text tipo_fuente FK
+        text fuente_ref
+        date desde
+        date hasta
+    }
+    partes {
+        bigint parte_id PK
+        text tipo "fisica | juridica"
+        bigint persona_id FK "una de las dos"
+        bigint empresa_id FK "una de las dos"
+    }
+    vinculos {
+        bigint vinculo_id PK
+        bigint parte_id FK
+        bigint empresa_id FK
+        text rol "socio, gerente, director, presidente, sindico"
+        numeric cuotas
+        numeric porcentaje
+        text tipo_fuente FK
+        text fuente_ref
+        date desde
+        date hasta "EXCLUDE por parte, empresa y rol"
+    }
+    domicilios {
+        bigint domicilio_id PK
+        text domicilio_normalizado
+        text domicilio_original
+        text hash UK "md5 generado"
+        jsonb geocoding "JSON de la API, puede ser nulo"
+    }
+    domicilios_partes {
+        bigint domicilio_parte_id PK
+        bigint domicilio_id FK
+        bigint parte_id FK
+        text tipo_domicilio "sede, legal, fiscal, real, especial"
+        text tipo_fuente FK
+        text fuente_ref
+        date desde
+        date hasta
+    }
+    ficha_vigente {
+        bigint empresa_id PK
+        jsonb ficha "viene de bora_consolidacion"
+        text texto
+        text sincronizacion
+    }
+    tipos_fuente {
+        text tipo_fuente PK "bora, rns, padron, manual"
+    }
+</pre></div>
+<p><b>Schemas:</b> <code>personas</code> (personas_fisicas), <code>empresas</code> (empresas, razones_sociales, empresas_nombres, empresas_atributos, ficha_vigente, eventos, avisos y pedidos),
+<code>domicilios</code> (domicilios con su geocoding, domicilios_partes) y <code>partes</code> (partes, vinculos). <code>ficha_vigente</code> se conserva (la ficha sigue saliendo de <code>bora_consolidacion</code>, que no se toca); la razón social guardada en <code>empresa</code> pasa a una vista.</p>
+
+<h2>Lo que el diagrama no dibuja</h2>
+<ul>
+  <li><b>Persona y evento no tienen clave foránea entre sí</b>: los eventos guardan el <code>persona_id</code> dentro de <code>datos</code> (JSON), en las claves <code>persona</code>, <code>de</code>, <code>a</code> y <code>titulares[].persona</code>.</li>
+  <li><b>Los logins son texto</b>, no claves foráneas (<code>alta_por</code>, <code>pedido_por</code>, <code>corregido_por</code>, <code>auditoria.login</code>): el historial sobrevive a cualquier cambio de usuarios. <code>auditoria</code> tampoco apunta a <code>empresa</code>, porque está en otro schema.</li>
+  <li><b>Un aviso pertenece a una sola empresa</b> (<code>empresa_aviso.aviso_id_bora</code> es la clave primaria).</li>
+  <li><b>Correcciones:</b> en <code>evento</code> y <code>persona</code>, lo vigente está en <code>datos</code> / <code>nombre, dni, cuit</code> y lo del parseo en <code>datos_original</code> / <code>*_original</code>. Si <code>corregido_por</code> no es NULL, manda lo corregido y sobrevive a regenerar la empresa.</li>
+  <li><b>Reconstruible vs irreemplazable:</b> <code>ficha_vigente</code> se puede recalcular. Lo irreemplazable es <code>empresa</code>, <code>pedido</code>, los eventos y personas corregidos y <code>auditoria</code>.</li>
+  <li><b>Pendientes en el modelo:</b> <code>persona_doc</code> (identidad entre empresas) y <code>empresa_fusion</code> (origen, destino, aviso, fecha) todavía no existen; <code>empresa.fusionada_en</code> está pero no se usa.</li>
+</ul>
+</main>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral", er: { useMaxWidth: true } });
+</script>
+</body>
+</html>

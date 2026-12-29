@@ -127,9 +127,12 @@ def test_las_migraciones_se_pueden_deshacer(pg_dsn):
         command.downgrade(alembic_config(pg_dsn, schema, auth), "base")
         assert inspect(engine).get_table_names(schema=schema) == ["alembic_version"]
         assert inspect(engine).get_table_names(schema=auth) == []
+        for extra in ("personas", "domicilios", "partes"):
+            assert inspect(engine).get_table_names(schema=f"{schema}_{extra}") == []
         migrar(pg_dsn, schema, auth_schema=auth)
     finally:
         with engine.begin() as c:
             c.execute(t(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-            c.execute(t(f'DROP SCHEMA IF EXISTS "{schema}_auth" CASCADE'))
+            for extra in ("auth", "personas", "domicilios", "partes"):
+                c.execute(t(f'DROP SCHEMA IF EXISTS "{schema}_{extra}" CASCADE'))
         engine.dispose()

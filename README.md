@@ -1,7 +1,7 @@
 # bora_empresas
 
 La **empresa** como entidad central sobre los avisos del BORA: orquesta el parseo (`bora_pipeline`), consolida
-(`bora_consolidacion`) y guarda en PostgreSQL. El diseño completo está en `bora_explorer/docs/empresas.md`
+(`bora_consolidacion`) y guarda en PostgreSQL. El diseño completo está en [`docs/empresas.md`](docs/empresas.md) (y el modelo de datos como diagrama: [`docs/modelo_de_datos.html`](docs/modelo_de_datos.html))
 (secciones 3 y 4); las pantallas, en `bora_explorer/mockups/bora_empresas.html`.
 
 **Estado:** esqueleto. Hoy tiene la configuración, Alembic y las tablas `empresa`, `empresa_aviso` y `pedido`. Todavía no hay
