@@ -50,7 +50,7 @@ wheels = [
 [[package]]
 name = "bora-consolidacion"
 version = "0.1.0"
-source = { git = "https://github.com/Ignacio-Ibarra/bora_consolidacion.git#e8637700aa676cbc240e882852737283e440cae8" }
+source = { git = "https://github.com/Ignacio-Ibarra/bora_consolidacion.git#61100920b3c16edbec88bc8d36d9f4a9d203ac1b" }
 
 [[package]]
 name = "bora-empresas"

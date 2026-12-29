@@ -70,3 +70,17 @@ def ficha_a_fecha(conn: Connection, empresa_id: int, hasta: str, ver_documentos:
         return texto
     filas = conn.execute(text("select dni, cuit from persona where empresa_id = :e"), {"e": empresa_id})
     return enmascarar_texto(texto, [n for f in filas for n in f])
+
+
+def razon_social_a_fecha(conn: Connection, empresa_id: int, hasta: str) -> str | None:
+    """Nombre de la empresa al día `hasta`, según los cambios de denominación: el último anterior a esa fecha; si no hubo
+    ninguno todavía, el nombre anterior del primer cambio. None si la empresa nunca cambió de nombre (vale la razón social actual)."""
+    filas = conn.execute(
+        text("select datos from evento where empresa_id = :e and clase = 'cambiar_denominacion' and not descartado "
+             "order by fecha_efectiva nulls first, orden"), {"e": empresa_id}).scalars().all()
+    if not filas:
+        return None
+    vigentes = [d for d in filas if d.get("fecha_efectiva") and d["fecha_efectiva"] <= hasta]
+    if vigentes:
+        return vigentes[-1].get("denominacion")
+    return filas[0].get("denominacion_anterior")

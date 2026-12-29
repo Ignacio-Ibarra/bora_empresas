@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Corregir persona · BORA Empresas{% endblock %}
+{% block content %}
+<a href="/empresa/{{ pr.empresa_id }}" class="text-sm text-gray-500 hover:text-gray-800">&larr; Volver a la empresa</a>
+<h1 class="text-lg font-semibold mt-2 mb-1">Persona: {{ pr.nombre }}</h1>
+<p class="text-sm text-gray-500 mb-4">
+    {% if pr.corregido_por %}Corregida por {{ pr.corregido_por }} el {{ pr.corregido_en.strftime("%d/%m/%Y %H:%M") }}.{% else %}Sin correcciones: es lo que salió del parseo.{% endif %}
+    Vacío en DNI o CUIT significa «sin dato». Si cargás el CUIT de una persona física y no el DNI, el DNI se completa solo.
+</p>
+{% if error %}<div class="mb-3 rounded border border-red-300 bg-red-50 text-red-900 text-sm px-3 py-2">{{ error }}</div>{% endif %}
+<div class="grid md:grid-cols-2 gap-5">
+    <form method="post" action="/persona/{{ pr.persona_id }}" class="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
+        <h2 class="font-medium">Vigente</h2>
+        <label class="block text-sm">Nombre<input name="nombre" value="{{ v.nombre }}" class="mt-1 w-full border border-gray-300 rounded p-2"></label>
+        <label class="block text-sm">DNI<input name="dni" value="{{ v.dni }}" inputmode="numeric" class="mt-1 w-full border border-gray-300 rounded p-2 font-mono"></label>
+        <label class="block text-sm">CUIT<input name="cuit" value="{{ v.cuit }}" inputmode="numeric" class="mt-1 w-full border border-gray-300 rounded p-2 font-mono"></label>
+        <button class="bg-blue-600 text-white rounded px-3 py-1.5 text-sm">Guardar corrección</button>
+    </form>
+    <div class="bg-white border border-gray-200 rounded-lg p-4">
+        <h2 class="font-medium mb-2">Original (parseo)</h2>
+        <dl class="text-sm space-y-1 font-mono">
+            <div>Nombre: {{ pr.nombre_original }}</div>
+            <div>DNI: {{ pr.dni_original or "—" }}</div>
+            <div>CUIT: {{ pr.cuit_original or "—" }}</div>
+        </dl>
+        {% if pr.corregido_por %}
+        <form method="post" action="/persona/{{ pr.persona_id }}/restaurar" class="mt-3">
+            <button class="border border-gray-300 rounded px-3 py-1.5 text-sm hover:bg-gray-50">Restaurar el original</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

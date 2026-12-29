@@ -164,6 +164,9 @@ uv run python -m bora_empresas asignar-rol ana.perez owner      # --quitar para 
 
 - Sin el permiso `persona.ver_documento`, los DNI y CUIT salen enmascarados desde la consulta (no solo en el HTML). Las correcciones
   y restauraciones de eventos quedan en la tabla `auditoria` con el usuario.
+- **Personas corregibles** (`/persona/<id>`, permisos `persona.corregir` y `persona.ver_documento`): se puede cargar a mano el DNI o el CUIT de un titular
+  que el aviso no traía. Se valida el largo del DNI y el dígito verificador del CUIT, y el DNI de una persona física se deduce del CUIT. La persona guarda
+  el original del parseo y se puede restaurar; la corrección sobrevive a regenerar la empresa. La razón social de la empresa sigue a la denominación vigente.
 
 ## Convención de herramientas
 

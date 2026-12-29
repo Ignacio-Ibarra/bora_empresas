@@ -130,6 +130,9 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
                 raise HTTPException(404, "La empresa no existe")
             datos["hasta"] = fecha
             datos["texto_a_fecha"] = consultas.ficha_a_fecha(conn, empresa_id, fecha, ver_docs) if fecha else None
+            nombre = consultas.razon_social_a_fecha(conn, empresa_id, fecha) if fecha else None
+            if nombre:                                      # el título también sigue a la denominación de esa fecha
+                datos["empresa"] = {**datos["empresa"], "razon_social": nombre}
         return render(request, "empresa.html", datos)
 
     def _evento(conn, evento_id: int) -> dict:
@@ -172,6 +175,48 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
             correcciones.restaurar_evento(conn, evento_id)
             permisos.auditar(conn, login, "evento.restaurar", ev["empresa_id"], {"evento_id": evento_id, "aviso": ev["aviso_id_bora"], "clase": ev["clase"]})
         return RedirectResponse(f"/empresa/{ev['empresa_id']}", status_code=303)
+
+    def _persona(conn, persona_id: int) -> dict:
+        fila = conn.execute(text("select * from persona where persona_id = :i"), {"i": persona_id}).mappings().first()
+        if fila is None:
+            raise HTTPException(404, "La persona no existe")
+        return dict(fila)
+
+    def _form_persona(request: Request, pr: dict, error: str | None = None, valores: dict | None = None, status: int = 200):
+        valores = valores or {"nombre": pr["nombre"], "dni": pr["dni"] or "", "cuit": pr["cuit"] or ""}
+        return render(request, "persona.html", {"pr": pr, "error": error, "v": valores}, status)
+
+    # Editar una persona muestra su DNI y CUIT en claro: pide también el permiso de verlos.
+    _editar_persona = [Depends(requerir("persona.corregir")), Depends(requerir("persona.ver_documento"))]
+
+    @protegido.get("/persona/{persona_id}", dependencies=_editar_persona)
+    def ver_persona(request: Request, persona_id: int):
+        with request.app.state.engine.connect() as conn:
+            return _form_persona(request, _persona(conn, persona_id))
+
+    @protegido.post("/persona/{persona_id}", dependencies=_editar_persona)
+    def corregir_persona(request: Request, persona_id: int, nombre: str = Form(""), dni: str = Form(""), cuit: str = Form("")):
+        login = request.state.acceso.login
+        with request.app.state.engine.begin() as conn:
+            pr = _persona(conn, persona_id)
+            try:
+                cambios = correcciones.corregir_persona(conn, persona_id, login, nombre=nombre, dni=dni, cuit=cuit)
+            except correcciones.CorreccionInvalida as exc:
+                return _form_persona(request, pr, error=str(exc), valores={"nombre": nombre, "dni": dni, "cuit": cuit}, status=400)
+            # la auditoría guarda qué campos cambiaron y los números enmascarados, nunca en claro
+            enmascarado = {k: [permisos.enmascarar_numero(a) if k != "nombre" and a else a, permisos.enmascarar_numero(b) if k != "nombre" and b else b]
+                           for k, (a, b) in cambios.items()}
+            permisos.auditar(conn, login, "persona.corregir", pr["empresa_id"], {"persona_id": persona_id, "cambios": enmascarado})
+        return RedirectResponse(f"/empresa/{pr['empresa_id']}", status_code=303)
+
+    @protegido.post("/persona/{persona_id}/restaurar", dependencies=_editar_persona)
+    def restaurar_persona(request: Request, persona_id: int):
+        login = request.state.acceso.login
+        with request.app.state.engine.begin() as conn:
+            pr = _persona(conn, persona_id)
+            correcciones.restaurar_persona(conn, persona_id)
+            permisos.auditar(conn, login, "persona.restaurar", pr["empresa_id"], {"persona_id": persona_id})
+        return RedirectResponse(f"/empresa/{pr['empresa_id']}", status_code=303)
 
     app.include_router(protegido)
     return app

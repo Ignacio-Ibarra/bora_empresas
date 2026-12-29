@@ -14,6 +14,7 @@ PERMISOS: dict[str, str] = {
     "empresa.pedir_alta": "pedir el alta de una empresa o de una lista de CUIT",
     "empresa.actualizar": "pedir la actualización de una empresa",
     "evento.corregir": "corregir, descartar o restaurar un evento",
+    "persona.corregir": "corregir el nombre, el DNI o el CUIT de una persona",
     "validacion.rapida": "validación rápida de matches con RNS o padrón",
     "validacion.manual": "validación manual de un match con RNS o padrón",
     "persona.ver_documento": "ver el DNI y el CUIT de las personas",

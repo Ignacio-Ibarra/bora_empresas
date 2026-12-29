@@ -43,20 +43,20 @@ def test_las_tablas_existen(pg_engine, pg_schema):
 # ------------------------------------------------------------------ persona
 def test_persona_con_valores_por_defecto(conn):
     e = _empresa(conn)
-    conn.execute(text("insert into persona (empresa_id, nombre, dni) values (:e, 'Ana Sintetica', 11111111)"), {"e": e})
+    conn.execute(text("insert into persona (empresa_id, nombre, dni, nombre_original) values (:e, 'Ana Sintetica', 11111111, 'Ana Sintetica')"), {"e": e})
     fila = conn.execute(text("select nombre, dni, cuit, ambigua from persona")).one()
     assert tuple(fila) == ("Ana Sintetica", 11111111, None, False)
 
 
 def test_persona_guarda_un_cuit_de_11_digitos(conn):
     e = _empresa(conn)
-    conn.execute(text("insert into persona (empresa_id, nombre, cuit) values (:e, 'Ana Sintetica', 27111111116)"), {"e": e})
+    conn.execute(text("insert into persona (empresa_id, nombre, cuit, nombre_original) values (:e, 'Ana Sintetica', 27111111116, 'Ana Sintetica')"), {"e": e})
     assert conn.execute(text("select cuit from persona")).scalar_one() == 27111111116
 
 
 def test_persona_necesita_una_empresa_existente(conn):
     with pytest.raises(IntegrityError):
-        conn.execute(text("insert into persona (empresa_id, nombre) values (999999, 'Nadie')"))
+        conn.execute(text("insert into persona (empresa_id, nombre, nombre_original) values (999999, 'Nadie', 'Nadie')"))
 
 
 # ------------------------------------------------------------------ evento

@@ -211,3 +211,62 @@ def test_el_owner_ve_su_usuario_y_el_boton_corregir(cliente):
     c, empresa_id = cliente
     pagina = c.get(f"/empresa/{empresa_id}").text
     assert OWNER in pagina and "Cerrar sesión" in pagina and "/evento/" in pagina and "Corregir" in pagina
+
+
+# ------------------------------------------------------------------ personas
+def _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id):
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.connect() as conn:
+        fila = conn.execute(text("select persona_id, dni, cuit, corregido_por from persona where empresa_id = :e and nombre = 'Pedro Sosa Díaz'"),
+                            {"e": empresa_id}).one()
+    engine.dispose()
+    return fila
+
+
+def test_corregir_una_persona_desde_la_web_y_restaurarla(cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, empresa_id = cliente
+    pid = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).persona_id
+    assert "/persona/" in c.get(f"/empresa/{empresa_id}").text and "33333333" in c.get(f"/persona/{pid}").text
+    r = c.post(f"/persona/{pid}", data={"nombre": "Pedro Sosa Díaz", "dni": "", "cuit": "20111111112"}, follow_redirects=False)
+    assert r.status_code == 303
+    fila = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id)
+    assert fila.dni == 11111111 and fila.cuit == 20111111112 and fila.corregido_por == OWNER
+    assert "(corregida)" in c.get(f"/empresa/{empresa_id}").text
+    c.post(f"/persona/{pid}/restaurar", follow_redirects=False)
+    fila = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id)
+    assert fila.dni == 33333333 and fila.cuit is None and fila.corregido_por is None
+
+
+def test_persona_con_datos_invalidos_da_400_y_no_cambia_nada(cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, empresa_id = cliente
+    pid = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).persona_id
+    r = c.post(f"/persona/{pid}", data={"nombre": "Pedro", "dni": "", "cuit": "20111111115"})
+    assert r.status_code == 400 and "CUIT no es válido" in r.text and "20111111115" in r.text
+    assert _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).corregido_por is None
+    assert c.get("/persona/99999999").status_code == 404
+
+
+def test_editar_personas_pide_corregir_y_ver_documentos(cliente, otro_cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, empresa_id = cliente
+    pid = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).persona_id
+    for permisos_rol in (["empresa.ver"], ["empresa.ver", "persona.corregir"], ["empresa.ver", "persona.ver_documento"]):
+        _dar_lector(pg_dsn, pg_schema, pg_auth_schema, LECTOR, permisos_rol)
+        otro_cliente.cookies.clear()
+        _entrar(otro_cliente, LECTOR)
+        assert otro_cliente.get(f"/persona/{pid}").status_code == 403
+        assert otro_cliente.post(f"/persona/{pid}", data={"nombre": "Hackeada", "dni": "", "cuit": ""}).status_code == 403
+        assert otro_cliente.post(f"/persona/{pid}/restaurar").status_code == 403
+        assert "/persona/" not in otro_cliente.get(f"/empresa/{empresa_id}").text
+    assert _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).corregido_por is None
+
+
+def test_la_correccion_de_persona_se_audita_con_numeros_enmascarados(cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, empresa_id = cliente
+    pid = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).persona_id
+    c.post(f"/persona/{pid}", data={"nombre": "Pedro Sosa Díaz", "dni": "44444444", "cuit": ""}, follow_redirects=False)
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.connect() as conn:
+        fila = conn.execute(text("select login, accion, empresa_id, detalle from auditoria order by auditoria_id desc limit 1")).one()
+    engine.dispose()
+    assert fila[:3] == (OWNER, "persona.corregir", empresa_id) and fila[3]["persona_id"] == pid
+    assert "44444444" not in str(fila[3]) and "33333333" not in str(fila[3]) and "*****444" in str(fila[3])

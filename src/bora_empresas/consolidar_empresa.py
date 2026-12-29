@@ -132,31 +132,48 @@ def guardar_ficha(conn: Connection, empresa_id: int, estado: Any, avisos_usados:
     )
 
 
-def _guardar_personas(conn: Connection, empresa_id: int, personas: dict) -> dict:
-    """Deja en la base las personas del registro. Reusa el id de la que ya existía (mismo DNI o, sin DNI, mismo nombre).
-    Devuelve {id del registro: id de la base}; las que ya no aparecen se borran."""
+def _guardar_personas(conn: Connection, empresa_id: int, personas: dict) -> tuple[dict, list[str]]:
+    """Deja en la base las personas del registro. Devuelve ({id del registro: id de la base}, advertencias).
+
+    Reusa el id de la persona que ya existía: se la reconoce por lo que salió del parseo (`dni_original` / `nombre_original`), no por
+    lo vigente, así una persona corregida a mano (por ejemplo, a la que se le cargó un DNI) sigue siendo la misma. Primero se busca por DNI;
+    si el parseo no trae DNI (o no hubo coincidencia) se busca por nombre entre las que tampoco tenían DNI de origen.
+    Una persona corregida conserva sus datos corregidos y solo se actualiza su original. Una persona corregida que ya no figura en los
+    avisos NO se borra: queda con una advertencia."""
     viejas = [dict(r) for r in conn.execute(
-        text("select persona_id, nombre, dni from persona where empresa_id = :e order by persona_id"), {"e": empresa_id}).mappings()]
+        text("select persona_id, nombre, dni, cuit, nombre_original, dni_original, corregido_por from persona where empresa_id = :e order by persona_id"),
+        {"e": empresa_id}).mappings()]
     usadas: set[int] = set()
     ids: dict = {}
     for local_id, p in personas.items():
-        dni, nombre = _entero(p.get("dni")), p.get("name")
-        previa = next((v for v in viejas if v["persona_id"] not in usadas
-                       and ((dni is not None and v["dni"] == dni) or (dni is None and v["dni"] is None and v["nombre"] == nombre))), None)
-        params = {"e": empresa_id, "n": nombre, "d": dni, "c": _entero(p.get("cuit")), "a": bool(p.get("ambigua", False))}
+        dni, nombre, cuit = _entero(p.get("dni")), p.get("name"), _entero(p.get("cuit"))
+        libres = [v for v in viejas if v["persona_id"] not in usadas]
+        previa = next((v for v in libres if dni is not None and v["dni_original"] == dni), None) \
+            or next((v for v in libres if v["dni_original"] is None and v["nombre_original"] == nombre), None)
+        params = {"e": empresa_id, "n": nombre, "d": dni, "c": cuit, "a": bool(p.get("ambigua", False))}
         if previa:
             params["i"] = previa["persona_id"]
-            conn.execute(text("update persona set nombre = :n, dni = :d, cuit = :c, ambigua = :a where persona_id = :i"), params)
+            if previa["corregido_por"]:                      # lo vigente es la corrección; solo se renueva el original
+                conn.execute(text("update persona set nombre_original = :n, dni_original = :d, cuit_original = :c, ambigua = :a where persona_id = :i"), params)
+            else:
+                conn.execute(text("update persona set nombre = :n, dni = :d, cuit = :c, nombre_original = :n, dni_original = :d, cuit_original = :c, "
+                                  "ambigua = :a where persona_id = :i"), params)
             ids[local_id] = previa["persona_id"]
             usadas.add(previa["persona_id"])
         else:
             ids[local_id] = conn.execute(
-                text("insert into persona (empresa_id, nombre, dni, cuit, ambigua) values (:e, :n, :d, :c, :a) returning persona_id"), params
+                text("insert into persona (empresa_id, nombre, dni, cuit, nombre_original, dni_original, cuit_original, ambigua) "
+                     "values (:e, :n, :d, :c, :n, :d, :c, :a) returning persona_id"), params
             ).scalar_one()
+    advertencias: list[str] = []
     for v in viejas:
-        if v["persona_id"] not in usadas:
+        if v["persona_id"] in usadas:
+            continue
+        if v["corregido_por"]:
+            advertencias.append(f"revisar: {v['nombre']}, corregida por {v['corregido_por']}, ya no figura en los avisos; se conservó")
+        else:
             conn.execute(text("delete from persona where persona_id = :i"), {"i": v["persona_id"]})
-    return ids
+    return ids, advertencias
 
 
 def _guardar_eventos(conn: Connection, empresa_id: int, registro: Any, hashes: dict[str, str]) -> tuple[int, list[str]]:
@@ -165,7 +182,7 @@ def _guardar_eventos(conn: Connection, empresa_id: int, registro: Any, hashes: d
         text("select aviso_id_bora, ordinal, clase, datos, datos_original, corregido_por, corregido_en, descartado "
              "from evento where empresa_id = :e and corregido_por is not null"), {"e": empresa_id}).mappings()]
     conn.execute(text("delete from evento where empresa_id = :e"), {"e": empresa_id})
-    ids = _guardar_personas(conn, empresa_id, registro.personas)
+    ids, advertencias_personas = _guardar_personas(conn, empresa_id, registro.personas)
     ops = [remapear_op(o, ids) for o in sorted(registro.ops, key=lambda o: o["orden"])]
     ordinal: dict[str, int] = {}
     nuevos: dict[tuple[str, int], dict] = {}
@@ -184,7 +201,7 @@ def _guardar_eventos(conn: Connection, empresa_id: int, registro: Any, hashes: d
             {"e": empresa_id, "a": aviso, "o": o, "ord": op["orden"], "c": op["op"], "f": _fecha(op.get("fecha_efectiva")),
              "h": hashes[aviso], "d": _json(op)},
         )
-    advertencias: list[str] = []
+    advertencias: list[str] = list(advertencias_personas)
     siguiente: dict[str, int] = {}                       # próximo ordinal libre por aviso, para las correcciones huérfanas
     for c in previos_corregidos:
         nuevo = nuevos.get((c["aviso_id_bora"], c["ordinal"]))
@@ -250,6 +267,9 @@ def consolidar_y_guardar(conn: Connection, empresa_id: int, avisos: list[AvisoPa
         desde_base.advertencias = list(registro.advertencias)
         estado = reproducir(desde_base)
         guardar_ficha(conn, empresa_id, estado, len(usados), total, huella_de_entrada(avisos), todas)
+        denominacion = estado.datos.get("denominacion", {}).get("valor")
+        if denominacion:                                    # el nombre de la empresa sigue a su denominación vigente
+            conn.execute(text("update empresa set razon_social = :r where empresa_id = :e"), {"r": denominacion, "e": empresa_id})
     return ResultadoConsolidacion(
         avisos_usados=len(usados), avisos_total=total, eventos=n_eventos, personas=len(desde_base.personas),
         advertencias=todas, estado=estado,

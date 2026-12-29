@@ -46,8 +46,8 @@
         <h2 class="font-medium mb-2">Personas ({{ personas | length }})</h2>
         <table class="w-full text-sm"><tbody class="divide-y divide-gray-100">
         {% for p in personas %}
-            <tr><td class="py-1">{{ p.nombre }}{% if p.ambigua %} <span class="text-xs text-amber-700">(ambigua)</span>{% endif %}</td>
-                <td class="py-1 text-right font-mono text-xs text-gray-500">{{ p.dni or p.cuit or "—" }}</td></tr>
+            <tr><td class="py-1">{{ p.nombre }}{% if p.ambigua %} <span class="text-xs text-amber-700">(ambigua)</span>{% endif %}{% if p.corregido_por %} <span class="text-xs text-blue-700">(corregida)</span>{% endif %}</td>
+                <td class="py-1 text-right font-mono text-xs text-gray-500">{{ p.dni or p.cuit or "—" }}{% if can("persona.corregir") and can("persona.ver_documento") %} <a href="/persona/{{ p.persona_id }}" class="text-blue-600 hover:underline font-sans">Editar</a>{% endif %}</td></tr>
         {% else %}<tr><td class="text-gray-500 py-1">Sin personas.</td></tr>{% endfor %}
         </tbody></table>
     </section>
