@@ -167,6 +167,10 @@ uv run python -m bora_empresas asignar-rol ana.perez owner      # --quitar para 
 - **Personas corregibles** (`/persona/<id>`, permisos `persona.corregir` y `persona.ver_documento`): se puede cargar a mano el DNI o el CUIT de un titular
   que el aviso no traía. Se valida el largo del DNI y el dígito verificador del CUIT, y el DNI de una persona física se deduce del CUIT. La persona guarda
   el original del parseo y se puede restaurar; la corrección sobrevive a regenerar la empresa. La razón social de la empresa sigue a la denominación vigente.
+- **Alta por CUIT** (`/pedidos`, permiso `empresa.pedir_alta`; verla pide `empresa.ver`): un CUIT por línea (con o sin guiones, y opcionalmente la razón social si el timeline
+  no lo conoce). La web solo encola en la tabla `pedido`; un hilo de fondo de la propia web toma los pedidos de a uno, se los pide al pipeline, guarda empresa, avisos,
+  eventos y ficha, y cierra el pedido (`ok`, `failed`, `needs_action` por conflicto de empresa o avisos sin parsear, `unsupported`). Necesita `BORA_EMPRESAS_PIPELINE_URL` y
+  `BORA_EMPRESAS_PIPELINE_TOKEN`; `BORA_EMPRESAS_PEDIDOS_WORKER=false` lo apaga. Un solo proceso web con worker: al arrancar, los pedidos que quedaron `processing` vuelven a la cola.
 
 ## Convención de herramientas
 

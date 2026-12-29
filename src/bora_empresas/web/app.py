@@ -14,11 +14,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 
-from bora_empresas import consultas, correcciones, permisos
+from bora_empresas import consultas, correcciones, pedidos, permisos
 from bora_empresas.auth import NotAuthenticated, current_user, get_auth_backend
 from bora_empresas.auth_config import get_auth_settings
 from bora_empresas.config import get_settings
 from bora_empresas.db import crear_engine
+from bora_empresas.pipeline_client import PipelineClient
 from fastapi.templating import Jinja2Templates
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -82,7 +83,13 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
         app.state.engine = crear_engine(dsn, schema, auth_schema)
         with app.state.engine.begin() as conn:
             permisos.sincronizar_catalogo(conn)           # el catálogo de permisos sale del código
+        worker = None
+        if settings.pedidos_worker and settings.pipeline_url and settings.pipeline_token:
+            worker = pedidos.Worker(app.state.engine, PipelineClient(settings.pipeline_url, settings.pipeline_token, timeout=60.0))
+            worker.iniciar()
         yield
+        if worker:
+            worker.parar()
         app.state.engine.dispose()
 
     app = FastAPI(title="BORA Empresas", lifespan=lifespan)
@@ -217,6 +224,34 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
             correcciones.restaurar_persona(conn, persona_id)
             permisos.auditar(conn, login, "persona.restaurar", pr["empresa_id"], {"persona_id": persona_id})
         return RedirectResponse(f"/empresa/{pr['empresa_id']}", status_code=303)
+
+    # ------------------------------------------------------------------ pedidos de alta
+    def _pantalla_pedidos(request: Request, texto: str = "", errores: list[str] | None = None, avisos: list[str] | None = None, status: int = 200):
+        with request.app.state.engine.connect() as conn:
+            filas = conn.execute(text(
+                "select p.*, e.razon_social as empresa from pedido p left join empresa e using (empresa_id) order by p.pedido_id desc limit 100"
+            )).mappings().all()
+        trabajando = bool(get_settings().pedidos_worker and get_settings().pipeline_url and get_settings().pipeline_token)
+        return render(request, "pedidos.html", {"pedidos": [dict(f) for f in filas], "texto": texto, "errores": errores or [],
+                                                "avisos": avisos or [], "trabajando": trabajando}, status)
+
+    @protegido.get("/pedidos", dependencies=[Depends(requerir("empresa.ver"))])
+    def ver_pedidos(request: Request):
+        return _pantalla_pedidos(request)
+
+    @protegido.post("/pedidos", dependencies=[Depends(requerir("empresa.pedir_alta"))])
+    def pedir_alta(request: Request, cuits: str = Form("")):
+        login = request.state.acceso.login
+        items, errores = pedidos.parsear_lista(cuits)
+        if errores or not items:
+            return _pantalla_pedidos(request, cuits, errores or ["Escribí al menos un CUIT."], status=400)
+        with request.app.state.engine.begin() as conn:
+            creados = pedidos.crear_pedidos(conn, items, login)
+            permisos.auditar(conn, login, "pedido.crear", None, {"cuits": [c["cuit"] for c in creados if c["nuevo"]]})
+        repetidos = [c["cuit"] for c in creados if not c["nuevo"]]
+        if repetidos:
+            return _pantalla_pedidos(request, avisos=[f"{c} ya tenía un pedido en curso." for c in repetidos])
+        return RedirectResponse("/pedidos", status_code=303)
 
     app.include_router(protegido)
     return app

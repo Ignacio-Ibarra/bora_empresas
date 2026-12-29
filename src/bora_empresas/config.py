@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # API del pipeline (bora_pipeline, POST /api/empresa) y su token de servicio (BORA_API_TOKEN del pipeline).
     pipeline_url: str | None = None
     pipeline_token: str | None = None
+    # Si la web levanta el hilo que procesa los pedidos de alta (necesita pipeline_url y pipeline_token). Un solo proceso web.
+    pedidos_worker: bool = True
     # Schema de usuarios, roles y permisos (RBAC): aparte del de la aplicación.
     auth_schema_name: str = "auth"
     # Logins (los del CAS) que reciben el rol owner al ingresar, separados por coma. Todo otro usuario entra sin permisos.

@@ -270,3 +270,51 @@ def test_la_correccion_de_persona_se_audita_con_numeros_enmascarados(cliente, pg
     engine.dispose()
     assert fila[:3] == (OWNER, "persona.corregir", empresa_id) and fila[3]["persona_id"] == pid
     assert "44444444" not in str(fila[3]) and "33333333" not in str(fila[3]) and "*****444" in str(fila[3])
+
+
+# ------------------------------------------------------------------ pedidos de alta
+CUIT_PEDIDO = "30777777770"
+
+
+def _cuit_ok(base10):
+    pesos = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
+    r = 11 - sum(int(d) * w for d, w in zip(base10, pesos)) % 11
+    return base10 + str({11: 0, 10: 9}.get(r, r))
+
+
+def test_pedir_alta_encola_audita_y_se_ve_en_la_lista(cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, _ = cliente
+    cuit = _cuit_ok("3077777777")
+    r = c.post("/pedidos", data={"cuits": f"{cuit[:2]}-{cuit[2:10]}-{cuit[10]}\n"}, follow_redirects=False)
+    assert r.status_code == 303
+    pagina = c.get("/pedidos").text
+    assert "en cola" in pagina and OWNER in pagina and "no procesa pedidos" in pagina     # en tests el worker está apagado
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.begin() as conn:
+        assert conn.execute(text("select estado, pedido_por from pedido where cuit = :c"), {"c": cuit}).one() == ("queued", OWNER)
+        assert conn.execute(text("select accion from auditoria order by auditoria_id desc limit 1")).scalar_one() == "pedido.crear"
+        conn.execute(text("delete from pedido"))
+    engine.dispose()
+
+
+def test_pedir_alta_con_cuit_invalido_da_400_y_no_encola(cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, _ = cliente
+    r = c.post("/pedidos", data={"cuits": "30777777771"})
+    assert r.status_code == 400 and "no es un CUIT válido" in r.text and "30777777771" in r.text
+    assert c.post("/pedidos", data={"cuits": "  "}).status_code == 400
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from pedido")).scalar_one() == 0
+    engine.dispose()
+
+
+def test_pedir_alta_exige_el_permiso_pero_ver_pedidos_solo_empresa_ver(cliente, otro_cliente, pg_dsn, pg_schema, pg_auth_schema):
+    _dar_lector(pg_dsn, pg_schema, pg_auth_schema, LECTOR, ["empresa.ver"])
+    _entrar(otro_cliente, LECTOR)
+    pagina = otro_cliente.get("/pedidos")
+    assert pagina.status_code == 200 and "Pedir alta" not in pagina.text
+    assert otro_cliente.post("/pedidos", data={"cuits": _cuit_ok("3077777777")}).status_code == 403
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from pedido")).scalar_one() == 0
+    engine.dispose()

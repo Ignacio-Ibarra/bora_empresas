@@ -48,3 +48,9 @@ def conn(pg_engine, pg_schema, pg_auth_schema):
         connection.execute(text(f'SET LOCAL search_path TO "{pg_schema}", "{pg_auth_schema}"'))
         yield connection
         transaccion.rollback()
+
+
+@pytest.fixture(autouse=True)
+def sin_worker_de_pedidos(monkeypatch):
+    """Los tests de la web no levantan el hilo de pedidos aunque el .env tenga el pipeline configurado."""
+    monkeypatch.setattr(get_settings(), "pedidos_worker", False)

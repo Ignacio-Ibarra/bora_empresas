@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Pedidos · BORA Empresas{% endblock %}
+{% block content %}
+<h1 class="text-lg font-semibold mb-3">Pedidos de alta</h1>
+{% if not trabajando %}
+<div class="mb-3 rounded border border-amber-300 bg-amber-50 text-amber-900 text-sm px-3 py-2">
+    Esta instancia no procesa pedidos (falta configurar el pipeline o está apagado el worker): los pedidos quedan en cola.
+</div>
+{% endif %}
+{% for e in errores %}<div class="mb-2 rounded border border-red-300 bg-red-50 text-red-900 text-sm px-3 py-2">{{ e }}</div>{% endfor %}
+{% for a in avisos %}<div class="mb-2 rounded border border-blue-300 bg-blue-50 text-blue-900 text-sm px-3 py-2">{{ a }}</div>{% endfor %}
+
+{% if can("empresa.pedir_alta") %}
+<form method="post" action="/pedidos" class="bg-white border border-gray-200 rounded-lg p-4 mb-5">
+    <label class="block text-sm font-medium mb-1" for="cuits">CUIT de las empresas (uno por línea)</label>
+    <textarea id="cuits" name="cuits" rows="4" spellcheck="false" placeholder="30-71640042-1&#10;30716400421 RAZON SOCIAL (solo si el timeline no conoce el CUIT)"
+              class="w-full border border-gray-300 rounded p-2 font-mono text-sm">{{ texto }}</textarea>
+    <button class="mt-2 bg-blue-600 text-white rounded px-3 py-1.5 text-sm">Pedir alta</button>
+    <p class="text-xs text-gray-500 mt-2">Procesar una empresa puede tardar varios minutos. Podés cerrar esta pantalla: el pedido sigue.</p>
+</form>
+{% endif %}
+
+<div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+<table class="w-full text-sm">
+    <thead class="bg-gray-50 text-gray-500 text-xs uppercase">
+        <tr><th class="text-left px-4 py-2">CUIT</th><th class="text-left px-4 py-2">Empresa</th><th class="text-left px-4 py-2">Estado</th>
+            <th class="text-left px-4 py-2">Pedido por</th><th class="text-left px-4 py-2">Cuándo</th><th class="text-left px-4 py-2">Detalle</th></tr>
+    </thead>
+    <tbody class="divide-y divide-gray-100">
+    {% for p in pedidos %}
+        <tr>
+            <td class="px-4 py-2 font-mono text-xs">{{ p.cuit | cuit }}</td>
+            <td class="px-4 py-2">{% if p.empresa_id and p.empresa %}<a class="text-blue-700 hover:underline" href="/empresa/{{ p.empresa_id }}">{{ p.empresa }}</a>{% else %}—{% endif %}</td>
+            <td class="px-4 py-2">
+                {% set colores = {"ok": "text-green-700", "queued": "text-gray-500", "processing": "text-blue-700", "failed": "text-red-700",
+                                  "needs_action": "text-amber-700", "unsupported": "text-amber-700"} %}
+                <span class="{{ colores.get(p.estado, '') }}">{{ {"queued": "en cola", "processing": "procesando", "ok": "listo", "failed": "falló",
+                    "needs_action": "requiere acción", "unsupported": "no soportada"}.get(p.estado, p.estado) }}</span>
+            </td>
+            <td class="px-4 py-2 text-gray-500">{{ p.pedido_por }}</td>
+            <td class="px-4 py-2 text-gray-500">{{ p.creado_en.strftime("%d/%m/%Y %H:%M") }}</td>
+            <td class="px-4 py-2 text-gray-600 text-xs">{{ p.mensaje or "" }}</td>
+        </tr>
+    {% else %}<tr><td colspan="6" class="px-4 py-3 text-gray-500">Todavía no hay pedidos.</td></tr>{% endfor %}
+    </tbody>
+</table>
+</div>
+{% endblock %}
