@@ -30,6 +30,8 @@ def _evento(conn: Connection, evento_id: int) -> dict:
 
 def recalcular_ficha(conn: Connection, empresa_id: int) -> None:
     """Rehace la ficha desde los eventos de la base, sin tocar avisos usados, huella ni advertencias del cálculo."""
+    from bora_empresas.nucleo.proyeccion import proyectar_empresa       # acá: nucleo.personas importa este módulo
+
     existente = conn.execute(text("select 1 from ficha_vigente where empresa_id = :e"), {"e": empresa_id}).first()
     if existente is None:
         return
@@ -38,6 +40,7 @@ def recalcular_ficha(conn: Connection, empresa_id: int) -> None:
         text("update ficha_vigente set ficha = cast(:f as jsonb), texto = :x, calculada_en = now() where empresa_id = :e"),
         {"f": _json(estado.a_dict()), "x": ficha(estado), "e": empresa_id},
     )
+    proyectar_empresa(conn, empresa_id)               # los vínculos, nombres y atributos siguen a la corrección
 
 
 def corregir_evento(conn: Connection, evento_id: int, usuario: str, datos: dict[str, Any] | None = None,

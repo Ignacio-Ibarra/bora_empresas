@@ -227,14 +227,29 @@ def test_corregir_una_persona_desde_la_web_y_restaurarla(cliente, pg_dsn, pg_sch
     c, empresa_id = cliente
     pid = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).persona_id
     assert "/persona/" in c.get(f"/empresa/{empresa_id}").text and "33333333" in c.get(f"/persona/{pid}").text
-    r = c.post(f"/persona/{pid}", data={"nombre": "Pedro Sosa Díaz", "dni": "", "cuit": "20111111112"}, follow_redirects=False)
+    r = c.post(f"/persona/{pid}", data={"nombre": "Pedro Sosa Díaz", "dni": "", "cuit": "20444444445"}, follow_redirects=False)
     assert r.status_code == 303
     fila = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id)
-    assert fila.dni == 11111111 and fila.cuit == 20111111112 and fila.corregido_por == OWNER
+    assert fila.dni == 44444444 and fila.cuit == 20444444445 and fila.corregido_por == OWNER
     assert "(corregida)" in c.get(f"/empresa/{empresa_id}").text
     c.post(f"/persona/{pid}/restaurar", follow_redirects=False)
     fila = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id)
     assert fila.dni == 33333333 and fila.cuit is None and fila.corregido_por is None
+
+
+def test_un_documento_de_otra_persona_pide_confirmar_la_union(cliente, pg_dsn, pg_schema, pg_auth_schema):
+    c, empresa_id = cliente
+    pid = _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).persona_id
+    r = c.post(f"/persona/{pid}", data={"nombre": "Pedro Sosa Díaz", "dni": "11111111", "cuit": ""}, follow_redirects=False)
+    assert r.status_code == 200 and "se <b>unen</b>" in r.text and 'name="unir"' in r.text           # avisa y no cambia nada
+    assert _pedro(pg_dsn, pg_schema, pg_auth_schema, empresa_id).corregido_por is None
+    r = c.post(f"/persona/{pid}", data={"nombre": "Pedro Sosa Díaz", "dni": "11111111", "cuit": "", "confirmar": "1", "unir": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    engine = crear_engine(pg_dsn, pg_schema, pg_auth_schema)
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from personas_fisicas where dni = 11111111")).scalar_one() == 1
+        assert conn.execute(text("select count(distinct persona_fisica_id) from persona where empresa_id = :e and dni = 11111111"), {"e": empresa_id}).scalar_one() == 1
+    engine.dispose()
 
 
 def test_persona_con_datos_invalidos_da_400_y_no_cambia_nada(cliente, pg_dsn, pg_schema, pg_auth_schema):

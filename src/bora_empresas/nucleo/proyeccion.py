@@ -19,6 +19,7 @@ from consolidacion.reductor import Estado, Registro, reproducir
 from sqlalchemy import Connection, text
 
 from bora_empresas import estado as estado_mod
+from bora_empresas.consolidar_empresa import remapear_op
 from bora_empresas.nucleo import empresas as empresas_n
 from bora_empresas.nucleo import partes as partes_n
 from bora_empresas.nucleo import personas as personas_n
@@ -182,6 +183,19 @@ def _personas_fisicas(conn: Connection, empresa_id: int) -> tuple[dict[int, int]
     return mapa, advertencias
 
 
+def _una_por_persona_global(registro: Registro, mapa: dict[int, int]) -> Registro:
+    """Si dos personas de la empresa son la misma persona global (se unieron al corregir), se proyectan como una: la primera. Si no, el mismo
+    socio tendría dos períodos superpuestos."""
+    canonica: dict[int, int] = {}
+    reemplazo = {pid: canonica.setdefault(g, pid) for pid, g in sorted(mapa.items())}
+    if all(k == v for k, v in reemplazo.items()):
+        return registro
+    nuevo = Registro(personas={k: v for k, v in registro.personas.items() if reemplazo.get(k, k) == k}, advertencias=list(registro.advertencias))
+    nuevo.ops = [remapear_op(o, reemplazo) for o in registro.ops]
+    nuevo._seq = registro._seq
+    return nuevo
+
+
 def _borrar_de_fuente(conn: Connection, empresa_id: int) -> None:
     for tabla in ("vinculos", "empresas_nombres", "empresas_atributos"):
         conn.execute(text(f"delete from {tabla} where empresa_id = :e and tipo_fuente = :t"), {"e": empresa_id, "t": TIPO_FUENTE})
@@ -194,8 +208,9 @@ def proyectar_empresa(conn: Connection, empresa_id: int) -> list[str]:
     registro = estado_mod.registro_desde_base(conn, empresa_id)
     if not registro.ops:
         return []
-    periodos = periodos_desde_estados(estados_por_fecha(registro), registro.ops)
     mapa, advertencias = _personas_fisicas(conn, empresa_id)
+    registro = _una_por_persona_global(registro, mapa)
+    periodos = periodos_desde_estados(estados_por_fecha(registro), registro.ops)
     _borrar_de_fuente(conn, empresa_id)
 
     for p in periodos.vinculos:

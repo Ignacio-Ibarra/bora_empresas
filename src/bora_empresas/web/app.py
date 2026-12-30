@@ -19,6 +19,7 @@ from bora_empresas.auth import NotAuthenticated, current_user, get_auth_backend
 from bora_empresas.auth_config import get_auth_settings
 from bora_empresas.config import get_settings
 from bora_empresas.db import crear_engine
+from bora_empresas.nucleo import personas as personas_n
 from bora_empresas.pipeline_client import PipelineClient
 from fastapi.templating import Jinja2Templates
 
@@ -189,9 +190,16 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
             raise HTTPException(404, "La persona no existe")
         return dict(fila)
 
-    def _form_persona(request: Request, pr: dict, error: str | None = None, valores: dict | None = None, status: int = 200):
+    def _otras_empresas(conn, pr: dict) -> list[dict]:
+        """Las otras empresas donde figura la misma persona (la corrección es global)."""
+        if pr.get("persona_fisica_id") is None:
+            return []
+        return [e for e in personas_n.empresas_de(conn, pr["persona_fisica_id"]) if e["empresa_id"] != pr["empresa_id"]]
+
+    def _form_persona(request: Request, pr: dict, otras: list[dict], error: str | None = None, valores: dict | None = None, status: int = 200,
+                      confirmar: bool = False, existente: list[dict] | None = None):
         valores = valores or {"nombre": pr["nombre"], "dni": pr["dni"] or "", "cuit": pr["cuit"] or ""}
-        return render(request, "persona.html", {"pr": pr, "error": error, "v": valores}, status)
+        return render(request, "persona.html", {"pr": pr, "error": error, "v": valores, "otras": otras, "confirmar": confirmar, "existente": existente}, status)
 
     # Editar una persona muestra su DNI y CUIT en claro: pide también el permiso de verlos.
     _editar_persona = [Depends(requerir("persona.corregir")), Depends(requerir("persona.ver_documento"))]
@@ -199,21 +207,33 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
     @protegido.get("/persona/{persona_id}", dependencies=_editar_persona)
     def ver_persona(request: Request, persona_id: int):
         with request.app.state.engine.connect() as conn:
-            return _form_persona(request, _persona(conn, persona_id))
+            pr = _persona(conn, persona_id)
+            return _form_persona(request, pr, _otras_empresas(conn, pr))
 
     @protegido.post("/persona/{persona_id}", dependencies=_editar_persona)
-    def corregir_persona(request: Request, persona_id: int, nombre: str = Form(""), dni: str = Form(""), cuit: str = Form("")):
+    def corregir_persona(request: Request, persona_id: int, nombre: str = Form(""), dni: str = Form(""), cuit: str = Form(""),
+                         confirmar: str = Form(""), unir: str = Form("")):
         login = request.state.acceso.login
+        valores = {"nombre": nombre, "dni": dni, "cuit": cuit}
         with request.app.state.engine.begin() as conn:
             pr = _persona(conn, persona_id)
+            otras = _otras_empresas(conn, pr)
+            if otras and not confirmar:                       # la corrección es global: antes de aplicarla se muestran las otras empresas
+                return _form_persona(request, pr, otras, valores=valores, confirmar=True)
             try:
-                cambios = correcciones.corregir_persona(conn, persona_id, login, nombre=nombre, dni=dni, cuit=cuit)
-            except correcciones.CorreccionInvalida as exc:
-                return _form_persona(request, pr, error=str(exc), valores={"nombre": nombre, "dni": dni, "cuit": cuit}, status=400)
+                if pr.get("persona_fisica_id") is not None:
+                    resultado = personas_n.corregir(conn, pr["persona_fisica_id"], login, nombre=nombre, dni=dni, cuit=cuit, unir=bool(unir))
+                    cambios, otros_datos = resultado.cambios, {"empresas": resultado.empresas, "unida_con": resultado.unida_con}
+                else:                                         # persona sin mapa a la persona global (no debería pasar): corrección de esta empresa
+                    cambios, otros_datos = correcciones.corregir_persona(conn, persona_id, login, nombre=nombre, dni=dni, cuit=cuit), {}
+            except personas_n.PersonaExistente as exc:
+                return _form_persona(request, pr, otras, error=str(exc), valores=valores, confirmar=True, existente=exc.empresas)
+            except (correcciones.CorreccionInvalida, personas_n.IdentidadContradictoria) as exc:
+                return _form_persona(request, pr, otras, error=str(exc), valores=valores, status=400)
             # la auditoría guarda qué campos cambiaron y los números enmascarados, nunca en claro
             enmascarado = {k: [permisos.enmascarar_numero(a) if k != "nombre" and a else a, permisos.enmascarar_numero(b) if k != "nombre" and b else b]
                            for k, (a, b) in cambios.items()}
-            permisos.auditar(conn, login, "persona.corregir", pr["empresa_id"], {"persona_id": persona_id, "cambios": enmascarado})
+            permisos.auditar(conn, login, "persona.corregir", pr["empresa_id"], {"persona_id": persona_id, "cambios": enmascarado, **otros_datos})
         return RedirectResponse(f"/empresa/{pr['empresa_id']}", status_code=303)
 
     @protegido.post("/persona/{persona_id}/restaurar", dependencies=_editar_persona)
@@ -221,8 +241,12 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
         login = request.state.acceso.login
         with request.app.state.engine.begin() as conn:
             pr = _persona(conn, persona_id)
-            correcciones.restaurar_persona(conn, persona_id)
-            permisos.auditar(conn, login, "persona.restaurar", pr["empresa_id"], {"persona_id": persona_id})
+            if pr.get("persona_fisica_id") is not None:
+                empresas = personas_n.restaurar(conn, pr["persona_fisica_id"])
+            else:
+                correcciones.restaurar_persona(conn, persona_id)
+                empresas = [pr["empresa_id"]]
+            permisos.auditar(conn, login, "persona.restaurar", pr["empresa_id"], {"persona_id": persona_id, "empresas": empresas})
         return RedirectResponse(f"/empresa/{pr['empresa_id']}", status_code=303)
 
     # ------------------------------------------------------------------ pedidos de alta

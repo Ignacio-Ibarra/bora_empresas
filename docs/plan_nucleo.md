@@ -31,7 +31,7 @@
 - **Eventos duplicados:** no se unifican ni se descartan. La proyección compara estados consecutivos y el reductor ya absorbe lo repetido (un cargo
   re-designado solo actualiza fecha y aviso; un domicilio igual no suma), así que un aviso que repite designaciones no abre períodos nuevos.
 - **Corrección de personas globales:** **global con aviso.** Se corrige la persona global (permiso `persona.corregir`, auditado); antes de confirmar
-  se muestran las empresas donde figura y, si el DNI nuevo ya existe, se ofrece unir las dos personas. `personas.corregir` sigue en stub hasta implementarla.
+  se muestran las empresas donde figura y, si el DNI nuevo ya existe, se ofrece unir las dos personas. Implementado el 30/12 (ver «Corrección de personas» más abajo).
 - **Normalización de domicilios:** sigue en stub. **La proyección del paso 6 no incluye domicilios** (ni la sede): se proyectan cuando se decida de dónde sale
   la normalización. Hoy se llenan nombres, vínculos y atributos.
 - **`bora_consolidacion` no se toca.** No hace falta `periodos(registro)` en el paquete: la proyección llama a `reproducir(registro, hasta=f)` en cada fecha
@@ -55,13 +55,15 @@
 |---|---|---|
 | `db.schemas_nucleo` | nombre real de los schemas del núcleo (en tests, prefijados por corrida) y `search_path` | **hecho** |
 | `nucleo/domicilios.py` | `obtener_o_crear`, geocoding, `asignar` y `domicilios_a_fecha` **hechos**; `normalizar` stub | parcial |
-| `nucleo/personas.py` | `obtener_o_crear` (global o local) hecho; `corregir` stub (decisión abierta, paso 6) | parcial |
+| `nucleo/personas.py` | `obtener_o_crear` (global o local), `empresas_de`, `corregir` (global, con aviso y unión) y `restaurar` | **hecho** |
 | `nucleo/empresas.py` | nombres y atributos con vigencia (`poner_nombre`, `razon_social_a_fecha`, `poner_atributo`, `atributos_a_fecha`) | **hecho** |
 | `nucleo/partes.py` | `parte_de_persona`, `parte_de_empresa`, `abrir_vinculo`, `cerrar_vinculo`, `vinculos_a_fecha` | **hecho** |
 | `nucleo/periodos.py` | pieza común de las tablas con vigencia: fechas y `PeriodoSuperpuesto` | **hecho** |
 | `nucleo/proyeccion.py` | `estados_por_fecha`, `periodos_desde_estados` (pura) y `proyectar_empresa`: vínculos, nombres y atributos; **sin domicilios** | **hecho** (parcial: falta domicilios) |
 | `consolidar_empresa` | llama a `proyectar_empresa` al consolidar (dentro del mismo savepoint) y suma sus advertencias a la ficha | **hecho** |
-| `correcciones`, `orquestar`, `consultas`, web | pasar a leer y escribir el modelo nuevo | sin tocar |
+| `correcciones` | `recalcular_ficha` también proyecta (una corrección de evento o persona actualiza vínculos, nombres y atributos) | **hecho** |
+| web (`/persona/<id>`) | corrige la persona global; avisa en qué otras empresas figura y pide confirmar; ofrece unir si el documento ya es de otra persona | **hecho** |
+| `orquestar`, `consultas`, resto de la web | pasar a leer y escribir el modelo nuevo | sin tocar |
 
 ## Orden sugerido para implementar
 
@@ -88,4 +90,9 @@
      la ficha salvo la tenencia negativa de arriba.
    - Pendiente de fondo: cuando haya filas de RNS o padrón, un nombre vigente de otra fuente choca con el de `bora` (hay un solo nombre abierto por empresa);
      hay que definir qué fuente manda. Las personas jurídicas socias (CUIT 30/33) se tratan hoy como personas físicas globales.
+   **Corrección de personas (hecha, 30/12).** `personas.corregir(conn, persona_id_global, usuario, nombre=, dni=, cuit=, unir=False)`: cambia la persona global y
+   copia nombre, DNI y CUIT a sus filas de `persona` (de donde sale la ficha); recalcula ficha y proyección de cada empresa donde figura. Una local con documento
+   pasa a global; una global no puede quedar sin documento. Si el documento ya es de otra persona: `PersonaExistente` (con sus empresas) salvo `unir=True`, que deja
+   a la otra y absorbe a esta (las filas `bora` de la absorbida se rehacen al proyectar; las de otras fuentes se mueven). `restaurar` vuelve a lo del parseo y no
+   deshace uniones. Dos personas unidas dentro de la misma empresa se proyectan como una (la primera); su tenencia queda la del último acto, no se suma.
 7. 0013: retirar `persona` y pasar la web a las tablas nuevas donde convenga; `ficha_vigente` y la ficha siguen viniendo del paquete.

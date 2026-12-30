@@ -8,13 +8,26 @@
     Vacío en DNI o CUIT significa «sin dato». Si cargás el CUIT de una persona física y no el DNI, el DNI se completa solo.
 </p>
 {% if error %}<div class="mb-3 rounded border border-red-300 bg-red-50 text-red-900 text-sm px-3 py-2">{{ error }}</div>{% endif %}
+{% if existente %}
+<div class="mb-3 rounded border border-amber-300 bg-amber-50 text-amber-900 text-sm px-3 py-2">
+    Ese documento ya es de otra persona, que figura en: {% for e in existente %}<a href="/empresa/{{ e.empresa_id }}" class="underline">{{ e.razon_social }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.
+    Si confirmás, las dos se <b>unen</b> en una sola, en todas las empresas. La unión no se deshace.
+</div>
+{% elif otras %}
+<div class="mb-3 rounded border border-amber-300 bg-amber-50 text-amber-900 text-sm px-3 py-2">
+    Esta persona figura también en: {% for e in otras %}<a href="/empresa/{{ e.empresa_id }}" class="underline">{{ e.razon_social }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.
+    La corrección vale para <b>todas</b> esas empresas.{% if confirmar %} Revisá los datos y confirmá.{% endif %}
+</div>
+{% endif %}
 <div class="grid md:grid-cols-2 gap-5">
     <form method="post" action="/persona/{{ pr.persona_id }}" class="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
         <h2 class="font-medium">Vigente</h2>
         <label class="block text-sm">Nombre<input name="nombre" value="{{ v.nombre }}" class="mt-1 w-full border border-gray-300 rounded p-2"></label>
         <label class="block text-sm">DNI<input name="dni" value="{{ v.dni }}" inputmode="numeric" class="mt-1 w-full border border-gray-300 rounded p-2 font-mono"></label>
         <label class="block text-sm">CUIT<input name="cuit" value="{{ v.cuit }}" inputmode="numeric" class="mt-1 w-full border border-gray-300 rounded p-2 font-mono"></label>
-        <button class="bg-blue-600 text-white rounded px-3 py-1.5 text-sm">Guardar corrección</button>
+        {% if confirmar %}<input type="hidden" name="confirmar" value="1">{% endif %}
+        {% if existente %}<input type="hidden" name="unir" value="1">{% endif %}
+        <button class="bg-blue-600 text-white rounded px-3 py-1.5 text-sm">{% if existente %}Unir y guardar{% elif confirmar %}Confirmar corrección en todas las empresas{% else %}Guardar corrección{% endif %}</button>
     </form>
     <div class="bg-white border border-gray-200 rounded-lg p-4">
         <h2 class="font-medium mb-2">Original (parseo)</h2>

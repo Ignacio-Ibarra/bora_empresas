@@ -12,7 +12,7 @@ STUB = "stub: sin implementar (docs/plan_nucleo.md)"
 
 
 def test_los_stubs_se_importan_y_todavia_no_hacen_nada():
-    for funcion in (domicilios.normalizar, personas.corregir):
+    for funcion in (domicilios.normalizar,):
         parametros = [p for p in inspect.signature(funcion).parameters.values() if p.default is p.empty]
         posicionales = [None] * len([p for p in parametros if p.kind == p.POSITIONAL_OR_KEYWORD])
         con_nombre = {p.name: None for p in parametros if p.kind == p.KEYWORD_ONLY}
