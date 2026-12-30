@@ -14,18 +14,18 @@ pytestmark = pytest.mark.pg
 
 def _empresa(conn, cuit="30700000018", origen="alta_manual"):
     return conn.execute(
-        text("insert into empresa (cuit, razon_social, origen) values (:c, 'EMPRESA SINTETICA SA', :o) returning empresa_id"),
+        text("insert into empresas (cuit, razon_social, origen) values (:c, 'EMPRESA SINTETICA SA', :o) returning empresa_id"),
         {"c": cuit, "o": origen},
     ).scalar_one()
 
 
 def test_las_tablas_existen_en_el_schema_de_la_corrida(pg_engine, pg_schema):
-    assert {"empresa", "empresa_aviso", "pedido", "alembic_version"} <= set(inspect(pg_engine).get_table_names(schema=pg_schema))
+    assert {"empresas", "empresa_aviso", "pedido", "alembic_version"} <= set(inspect(pg_engine).get_table_names(schema=pg_schema))
 
 
 def test_alta_de_empresa_con_valores_por_defecto(conn):
     empresa_id = _empresa(conn)
-    alta_en = conn.execute(text("select alta_en from empresa where empresa_id = :i"), {"i": empresa_id}).scalar_one()
+    alta_en = conn.execute(text("select alta_en from empresas where empresa_id = :i"), {"i": empresa_id}).scalar_one()
     assert alta_en is not None
 
 
@@ -36,8 +36,8 @@ def test_el_cuit_es_unico(conn):
 
 
 def test_varias_empresas_pueden_no_tener_cuit(conn):
-    conn.execute(text("insert into empresa (origen) values ('constitucion_reciente')"))
-    conn.execute(text("insert into empresa (origen) values ('constitucion_reciente')"))
+    conn.execute(text("insert into empresas (origen) values ('constitucion_reciente')"))
+    conn.execute(text("insert into empresas (origen) values ('constitucion_reciente')"))
 
 
 @pytest.mark.parametrize("cuit", ["123", "3070000001A", "307000000180"])

@@ -1,6 +1,6 @@
 # Plan del núcleo del modelo (rama `modelo-nucleo`)
 
-> **Casi todo está en stub** (hechos: el paso 1, 0007 con la infraestructura de schemas, el paso 2, 0008 de domicilios, y el paso 3, 0009 de personas físicas). La cadena de migraciones 0010 a 0013 existe pero `upgrade` y `downgrade` no hacen nada, y el paquete
+> **Casi todo está en stub** (hechos: el paso 1, 0007 con la infraestructura de schemas, el paso 2, 0008 de domicilios, y el paso 3, 0009 de personas físicas, y el paso 4, 0010 de empresas con nombres y atributos, y el paso 5, 0011 y 0012 de partes, vínculos y domicilios por parte). La migración 0013 existe pero `upgrade` y `downgrade` no hacen nada, y el paquete
 > `bora_empresas.nucleo` tiene firmas y contratos que levantan `NotImplementedError`. Los tests de `tests/test_nucleo_stubs.py` son la
 > especificación y están salteados. Diagrama del modelo objetivo: [modelo_de_datos.html](modelo_de_datos.html).
 
@@ -38,9 +38,9 @@
 | 0007 | schemas `personas`, `domicilios`, `partes`; `btree_gist`; `tipos_fuente` | **hecho** |
 | 0008 | `domicilios.domicilios` (hash único, `geocoding` jsonb nulo) | **hecho** |
 | 0009 | `personas.personas_fisicas`, con backfill desde `persona`; columna `persona.persona_fisica_id` (mapa viejo → nuevo) | **hecho** |
-| 0010 | renombre a `empresas`; `razones_sociales`, `empresas_nombres`, `empresas_atributos`, con backfill | stub |
-| 0011 | `partes.partes` y `partes.vinculos` | stub |
-| 0012 | `domicilios.domicilios_partes` | stub |
+| 0010 | renombre a `empresas` (+ `fecha_constitucion`); `razones_sociales`, `empresas_nombres`, `empresas_atributos`, con backfill | **hecho** |
+| 0011 | `partes.partes` y `partes.vinculos` (rol en texto; períodos sin superposición) | **hecho** |
+| 0012 | `domicilios.domicilios_partes` (con `empresa_id` para el domicilio especial por empresa) | **hecho** |
 | 0013 | vistas de conveniencia (nombre vigente, vínculos vigentes); se retira `persona`. `ficha_vigente` se conserva | stub |
 
 ## Código
@@ -48,10 +48,11 @@
 | Módulo | Contenido | Estado |
 |---|---|---|
 | `db.schemas_nucleo` | nombre real de los schemas del núcleo (en tests, prefijados por corrida) y `search_path` | **hecho** |
-| `nucleo/domicilios.py` | obtener_o_crear y geocoding **hechos**; `normalizar` stub; asignar y domicilios_a_fecha stub (paso 5) | parcial |
+| `nucleo/domicilios.py` | `obtener_o_crear`, geocoding, `asignar` y `domicilios_a_fecha` **hechos**; `normalizar` stub | parcial |
 | `nucleo/personas.py` | `obtener_o_crear` (global o local) hecho; `corregir` stub (decisión abierta, paso 6) | parcial |
-| `nucleo/empresas.py` | nombres y atributos con vigencia | stub |
-| `nucleo/partes.py` | partes, abrir y cerrar vínculos, vínculos a una fecha | stub |
+| `nucleo/empresas.py` | nombres y atributos con vigencia (`poner_nombre`, `razon_social_a_fecha`, `poner_atributo`, `atributos_a_fecha`) | **hecho** |
+| `nucleo/partes.py` | `parte_de_persona`, `parte_de_empresa`, `abrir_vinculo`, `cerrar_vinculo`, `vinculos_a_fecha` | **hecho** |
+| `nucleo/periodos.py` | pieza común de las tablas con vigencia: fechas y `PeriodoSuperpuesto` | **hecho** |
 | `nucleo/proyeccion.py` | períodos desde los estados de `bora_consolidacion` en cada fecha y `proyectar_empresa` | stub |
 | `consolidar_empresa`, `correcciones`, `orquestar`, `consultas`, web | pasar a leer y escribir el modelo nuevo | sin tocar |
 
@@ -60,7 +61,7 @@
 1. Infraestructura de schemas (`db.schemas_nucleo`, `env.py`, fixtures de test) y 0007. **Hecho.**
 2. 0008 y `nucleo/domicilios.py` (aditivos, no tocan nada existente). **Hecho** (salvo `normalizar`, en stub).
 3. 0009 y `nucleo/personas.py`. **Hecho** (`corregir` queda en stub). Mientras tanto el código sigue usando `persona`; las filas de `persona` que se creen después de 0009 no tienen `persona_fisica_id` hasta que el paso 6 o 7 las relacione.
-4. 0010 y `nucleo/empresas.py`.
-5. 0011 y 0012 con `nucleo/partes.py`.
+4. 0010 y `nucleo/empresas.py`. **Hecho.** El backfill deja un nombre por empresa como fila de fuente `bora` con `fuente_ref = 'migracion 0010'`; el paso 6 lo reemplaza junto con las demás filas `bora`. `empresas.razon_social` se mantiene hasta el paso 7.
+5. 0011 y 0012 con `nucleo/partes.py`. **Hecho.** Dos decisiones que salieron al implementar: el `rol` del vínculo es texto libre (los cargos de bora_consolidacion, como «director suplente» o «administrador», no son un conjunto cerrado), y el domicilio especial se guarda con `empresa_id` porque es de la empresa en cuyo contexto rige (la misma persona puede tener otro en otra empresa).
 6. `proyeccion.py`: llenar las tablas con lo que dice `bora_consolidacion` y comprobar que coinciden con su ficha, antes de retirar nada.
 7. 0013: retirar `persona` y pasar la web a las tablas nuevas donde convenga; `ficha_vigente` y la ficha siguen viniendo del paquete.

@@ -229,7 +229,7 @@ def crear_app(dsn: str | None = None, schema: str | None = None, auth_schema: st
     def _pantalla_pedidos(request: Request, texto: str = "", errores: list[str] | None = None, avisos: list[str] | None = None, status: int = 200):
         with request.app.state.engine.connect() as conn:
             filas = conn.execute(text(
-                "select p.*, e.razon_social as empresa from pedido p left join empresa e using (empresa_id) order by p.pedido_id desc limit 100"
+                "select p.*, e.razon_social as empresa from pedido p left join empresas e using (empresa_id) order by p.pedido_id desc limit 100"
             )).mappings().all()
         trabajando = bool(get_settings().pedidos_worker and get_settings().pipeline_url and get_settings().pipeline_token)
         return render(request, "pedidos.html", {"pedidos": [dict(f) for f in filas], "texto": texto, "errores": errores or [],

@@ -73,7 +73,7 @@ def test_cargar_ejemplo_dos_veces_no_duplica(pg_dsn, pg_schema):
         with engine.begin() as conn:
             cargar_ejemplo(conn)
             cargar_ejemplo(conn)
-            assert conn.exec_driver_sql("select count(*) from empresa where cuit = '30999999990'").scalar_one() == 1
+            assert conn.exec_driver_sql("select count(*) from empresas where cuit = '30999999990'").scalar_one() == 1
             quitar_ejemplo(conn)
     finally:
         engine.dispose()

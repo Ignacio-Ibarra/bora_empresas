@@ -75,7 +75,7 @@ def test_procesar_ok_guarda_la_empresa_y_cierra_el_pedido(conn, engine_tx):
     fila = conn.execute(text("select estado, mensaje, empresa_id, terminado_en from pedido")).one()
     assert fila.estado == "ok" and "3 avisos" in fila.mensaje and fila.empresa_id and fila.terminado_en
     assert falso.pedidos[0][1]["razon_social"] == "EMPRESA SINTETICA SA" and falso.pedidos[0][1]["solicitado_por"] == "ana.prueba"
-    assert conn.execute(text("select origen, alta_por from empresa where cuit = :c"), {"c": CUIT}).one() == ("alta_manual", "ana.prueba")
+    assert conn.execute(text("select origen, alta_por from empresas where cuit = :c"), {"c": CUIT}).one() == ("alta_manual", "ana.prueba")
 
 
 @pytest.mark.parametrize("tipo,esperado", [("no_soportada", "unsupported"), ("no_encontrada", "failed"), ("timeout", "failed")])

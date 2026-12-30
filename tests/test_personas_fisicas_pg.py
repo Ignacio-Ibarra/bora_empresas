@@ -17,7 +17,7 @@ CUIT_LUIS = "20222222223"       # DNI 22222222 (verificador válido)
 
 
 def _empresa(conn, cuit="30999999980"):
-    return conn.execute(text("insert into empresa (cuit, razon_social, origen) values (:c, 'X SA', 'alta_manual') returning empresa_id"), {"c": cuit}).scalar_one()
+    return conn.execute(text("insert into empresas (cuit, razon_social, origen) values (:c, 'X SA', 'alta_manual') returning empresa_id"), {"c": cuit}).scalar_one()
 
 
 # ------------------------------------------------------------------ obtener_o_crear
@@ -105,7 +105,7 @@ def test_local_con_documento_se_rechaza_y_borrar_la_empresa_borra_sus_locales(co
     with pytest.raises(IntegrityError):
         _insertar(conn, identidad="local", empresa_local_id=e, dni=11111111)
     p.obtener_o_crear(conn, "Juan Pérez", empresa_id=e)
-    conn.execute(text("delete from empresa where empresa_id = :e"), {"e": e})
+    conn.execute(text("delete from empresas where empresa_id = :e"), {"e": e})
     assert conn.execute(text("select count(*) from personas_fisicas")).scalar_one() == 0
 
 

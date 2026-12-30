@@ -94,7 +94,7 @@ def _validar_entrada(conn: Connection, empresa_id: int, avisos: list[AvisoParsea
     desconocidos = [a.aviso_id for a in avisos if a.tipo not in TIPOS_CON_MODELO | TIPOS_IGNORADOS]
     if desconocidos:
         raise ValueError(f"tipo de aviso desconocido en {desconocidos}")
-    if conn.execute(text("select 1 from empresa where empresa_id = :e"), {"e": empresa_id}).first() is None:
+    if conn.execute(text("select 1 from empresas where empresa_id = :e"), {"e": empresa_id}).first() is None:
         raise ValueError(f"la empresa {empresa_id} no existe")
     if not avisos:
         return
@@ -269,7 +269,7 @@ def consolidar_y_guardar(conn: Connection, empresa_id: int, avisos: list[AvisoPa
         guardar_ficha(conn, empresa_id, estado, len(usados), total, huella_de_entrada(avisos), todas)
         denominacion = estado.datos.get("denominacion", {}).get("valor")
         if denominacion:                                    # el nombre de la empresa sigue a su denominación vigente
-            conn.execute(text("update empresa set razon_social = :r where empresa_id = :e"), {"r": denominacion, "e": empresa_id})
+            conn.execute(text("update empresas set razon_social = :r where empresa_id = :e"), {"r": denominacion, "e": empresa_id})
     return ResultadoConsolidacion(
         avisos_usados=len(usados), avisos_total=total, eventos=n_eventos, personas=len(desde_base.personas),
         advertencias=todas, estado=estado,

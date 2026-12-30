@@ -37,7 +37,7 @@ def av(aviso, fecha, tipo, parseo, hash_="h"):
 @pytest.fixture
 def empresa(conn):
     return conn.execute(
-        text("insert into empresa (cuit, razon_social, origen) values ('30700000018', 'EMPRESA SINTETICA SA', 'alta_manual') returning empresa_id")
+        text("insert into empresas (cuit, razon_social, origen) values ('30700000018', 'EMPRESA SINTETICA SA', 'alta_manual') returning empresa_id")
     ).scalar_one()
 
 
@@ -175,7 +175,7 @@ def test_la_huella_cambia_si_cambia_el_parseo(conn, empresa):
 @pytest.mark.pg
 def test_entradas_invalidas_no_escriben_nada(conn, empresa):
     avisos = _base(conn, empresa)
-    otra = conn.execute(text("insert into empresa (razon_social, origen) values ('OTRA SA', 'alta_manual') returning empresa_id")).scalar_one()
+    otra = conn.execute(text("insert into empresas (razon_social, origen) values ('OTRA SA', 'alta_manual') returning empresa_id")).scalar_one()
     _registrar(conn, otra, "A7")
     with pytest.raises(ValueError, match="no existe"):
         consolidar_y_guardar(conn, 999999, avisos)

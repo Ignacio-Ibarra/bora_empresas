@@ -39,20 +39,20 @@ def avisos_parseados(cambiar: str | None = None) -> list[AvisoParseado]:
 
 
 def quitar_ejemplo(conn: Connection) -> None:
-    fila = conn.execute(text("select empresa_id from empresa where cuit = :c"), {"c": CUIT_EJEMPLO}).first()
+    fila = conn.execute(text("select empresa_id from empresas where cuit = :c"), {"c": CUIT_EJEMPLO}).first()
     if fila is None:
         return
     e = {"e": fila[0]}
     for tabla in ("ficha_vigente", "evento", "persona", "empresa_aviso"):
         conn.execute(text(f"delete from {tabla} where empresa_id = :e"), e)
-    conn.execute(text("delete from empresa where empresa_id = :e"), e)
+    conn.execute(text("delete from empresas where empresa_id = :e"), e)
 
 
 def cargar_ejemplo(conn: Connection) -> tuple[int, ResultadoConsolidacion]:
     """Crea la empresa de ejemplo con sus avisos y la consolida. Devuelve (empresa_id, resultado)."""
     quitar_ejemplo(conn)
     empresa_id = conn.execute(
-        text("insert into empresa (cuit, razon_social, tipo_sociedad, origen) values (:c, :r, 'SRL', 'alta_manual') returning empresa_id"),
+        text("insert into empresas (cuit, razon_social, tipo_sociedad, origen) values (:c, :r, 'SRL', 'alta_manual') returning empresa_id"),
         {"c": CUIT_EJEMPLO, "r": RAZON_SOCIAL},
     ).scalar_one()
     for aviso, fecha, tipo, _ in AVISOS:

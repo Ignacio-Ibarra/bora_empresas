@@ -79,7 +79,7 @@ def test_errores_http_y_timeout():
 def test_crea_la_empresa_guarda_los_avisos_y_consolida(conn):
     r = aplicar_resultado(conn, resultado(), "ana.prueba")
     assert r.consolidable and r.consolidacion.avisos_usados == 3 and r.consolidacion.eventos > 0
-    e = conn.execute(text("select cuit, razon_social, origen, alta_por from empresa where empresa_id = :e"), {"e": r.empresa_id}).one()
+    e = conn.execute(text("select cuit, razon_social, origen, alta_por from empresas where empresa_id = :e"), {"e": r.empresa_id}).one()
     assert (e.cuit, e.razon_social, e.origen, e.alta_por) == (CUIT, "EMPRESA SINTETICA SA", "alta_manual", "ana.prueba")
     filas = conn.execute(text("select aviso_id_bora, tipo, fuente_tipo, estado, rectifica, parseo_hash, fecha_publicado from empresa_aviso where empresa_id = :e order by 1"),
                          {"e": r.empresa_id}).all()
@@ -94,7 +94,7 @@ def test_aplicar_dos_veces_no_duplica_y_la_ficha_queda_al_dia(conn):
     a = aplicar_resultado(conn, resultado())
     b = aplicar_resultado(conn, resultado())
     assert a.empresa_id == b.empresa_id
-    assert conn.execute(text("select count(*) from empresa where cuit = :c"), {"c": CUIT}).scalar_one() == 1
+    assert conn.execute(text("select count(*) from empresas where cuit = :c"), {"c": CUIT}).scalar_one() == 1
     assert conn.execute(text("select count(*) from empresa_aviso where empresa_id = :e"), {"e": a.empresa_id}).scalar_one() == 3
     assert conn.execute(text("select sincronizacion from ficha_vigente where empresa_id = :e"), {"e": a.empresa_id}).scalar_one() == "al_dia"
 
@@ -149,7 +149,7 @@ def test_un_aviso_de_otra_empresa_es_un_conflicto_y_no_escribe_nada(conn):
     con_conflicto = resultado(cuit="30999999971")
     with pytest.raises(ConflictoDeEmpresa, match="otra empresa"):
         aplicar_resultado(conn, con_conflicto)
-    assert conn.execute(text("select count(*) from empresa where cuit = '30999999971'")).scalar_one() == 0
+    assert conn.execute(text("select count(*) from empresas where cuit = '30999999971'")).scalar_one() == 0
 
 
 @pytest.mark.pg

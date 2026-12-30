@@ -18,23 +18,24 @@
 <body>
 <main>
 <h1>bora_empresas: modelo de datos</h1>
-<p>Estado al 29/12/2026 (migraciones 0001 a 0006), sacado de la base real. Dos schemas de Postgres: <code>empresas</code> (la aplicación) y <code>auth</code> (usuarios y permisos).
+<p>Los dos primeros diagramas son las tablas de la aplicación hoy (migraciones 0001 a 0006, más <code>persona.persona_fisica_id</code> de la 0009 y el renombre <code>empresa</code> → <code>empresas</code> de la 0010). Las tablas del núcleo nuevo (migraciones 0007 a 0012: personas físicas, domicilios, nombres y atributos, partes y vínculos) están en el diagrama del modelo objetivo, más abajo, con el estado de cada paso. Schemas de Postgres: <code>empresas</code> (la aplicación), <code>auth</code> (usuarios y permisos) y los del núcleo (<code>personas</code>, <code>domicilios</code>, <code>partes</code>).
 Diseño y decisiones: <a href="empresas.md">empresas.md</a>. Los diagramas se dibujan con Mermaid (se carga desde internet).</p>
 
 <h2>Schema <code>empresas</code></h2>
 <div class="caja"><pre class="mermaid">
 erDiagram
-    empresa ||--o{ empresa_aviso : "tiene"
-    empresa ||--o{ evento : "tiene"
-    empresa ||--o{ persona : "tiene"
-    empresa ||--o| ficha_vigente : "su ficha"
-    empresa ||--o{ pedido : "se pide"
-    empresa |o--o{ empresa : "fusionada_en"
+    empresas ||--o{ empresa_aviso : "tiene"
+    empresas ||--o{ evento : "tiene"
+    empresas ||--o{ persona : "tiene (se retira en el paso 7)"
+    empresas ||--o| ficha_vigente : "su ficha"
+    empresas ||--o{ pedido : "se pide"
+    empresas |o--o{ empresa : "fusionada_en"
     empresa_aviso ||--o{ evento : "cita (aviso_id_bora)"
 
-    empresa {
+    empresas {
         bigint empresa_id PK
         varchar cuit UK "puede ser NULL"
+        date fecha_constitucion "nulo: dato desconocido"
         text razon_social "sigue a la denominacion vigente"
         text tipo_sociedad
         text origen "constitucion_reciente | alta_manual"
@@ -72,6 +73,7 @@ erDiagram
     persona {
         bigint persona_id PK
         bigint empresa_id FK
+        bigint persona_fisica_id FK "0009: a personas.personas_fisicas"
         text nombre
         bigint dni
         bigint cuit
@@ -517,10 +519,22 @@ erDiagram
 <p>Falta además <code>archive</code> (texto y parseo de cada aviso, <code>llm_usage</code>) y <code>pipeline</code> (cola de trabajo), que hoy son <code>archive.db</code> y <code>bora.db</code> y pasan a Postgres en una etapa propia (ver <a href="empresas.md">empresas.md</a>, 3.2).
 Los <i>grupos de avisos</i> (<code>sources/grupos.py</code>) no tienen tabla: se calculan.</p>
 
-<h2>Modelo objetivo del núcleo (rama <code>modelo-nucleo</code>, en stub)</h2>
-<p>Propuesta aprobada el 29/12/2026, <b>todavía sin implementar</b> (plan y estado en <a href="plan_nucleo.md">plan_nucleo.md</a>). Los vínculos, domicilios, nombres y
-atributos son <b>períodos</b> (<code>desde</code>/<code>hasta</code>, vacío = vigente) y son <b>derivados</b> de los eventos al consolidar. Los eventos siguen siendo la fuente de verdad.
-Cada tabla con vigencia lleva <code>tipo_fuente</code> (clave a <code>tipos_fuente</code>) y <code>fuente_ref</code>.</p>
+<h2>Modelo objetivo del núcleo (rama <code>modelo-nucleo</code>)</h2>
+<p>Propuesta aprobada el 29/12/2026. <b>Estructura implementada (migraciones 0007 a 0012, pasos 1 a 5, aplicadas en <code>bora_dev</code>)</b>; las tablas todavía se llenan solo con lo que migró la 0009 y la 0010. Falta lo que las puebla (paso 6) y retirar <code>persona</code> (paso 7). Plan y estado en <a href="plan_nucleo.md">plan_nucleo.md</a>.
+Los vínculos, domicilios, nombres y atributos son <b>períodos</b> (<code>desde</code>/<code>hasta</code>, vacío = vigente, <code>hasta</code> exclusivo) y serán <b>derivados</b> de los eventos al consolidar. Los eventos siguen siendo la fuente de verdad.
+Cada tabla con vigencia lleva <code>tipo_fuente</code> (clave a <code>tipos_fuente</code>) y <code>fuente_ref</code>, y una restricción <code>EXCLUDE</code> impide períodos superpuestos.</p>
+
+<table>
+  <tr><th>Paso</th><th>Migración</th><th>Qué agrega</th><th>Estado</th></tr>
+  <tr><td>1</td><td>0007</td><td>Schemas, extensión <code>btree_gist</code>, <code>tipos_fuente</code></td><td>hecho</td></tr>
+  <tr><td>2</td><td>0008</td><td><code>domicilios.domicilios</code> (con geocoding JSON); normalización en stub</td><td>hecho</td></tr>
+  <tr><td>3</td><td>0009</td><td><code>personas.personas_fisicas</code> + backfill desde <code>persona</code></td><td>hecho</td></tr>
+  <tr><td>4</td><td>0010</td><td>Renombre <code>empresa</code> → <code>empresas</code>, <code>razones_sociales</code>, <code>empresas_nombres</code>, <code>empresas_atributos</code> + backfill</td><td>hecho</td></tr>
+  <tr><td>5</td><td>0011, 0012</td><td><code>partes.partes</code>, <code>partes.vinculos</code>, <code>domicilios.domicilios_partes</code></td><td>hecho</td></tr>
+  <tr><td>6</td><td>(sin migración)</td><td>Proyección desde <code>bora_consolidacion</code> (<code>nucleo/proyeccion.py</code>)</td><td>pendiente</td></tr>
+  <tr><td>7</td><td>0013</td><td>Retirar <code>persona</code>, vistas de conveniencia (<code>ficha_vigente</code> se conserva)</td><td>pendiente (stub)</td></tr>
+</table>
+<br>
 <div class="caja"><pre class="mermaid">
 erDiagram
     personas_fisicas ||--o| partes : "persona_id"
@@ -531,18 +545,30 @@ erDiagram
     razones_sociales ||--o{ empresas_nombres : "es el nombre"
     empresas ||--o{ empresas_atributos : "tiene"
     partes ||--o{ domicilios_partes : "parte_id"
+    empresas ||--o{ domicilios_partes : "empresa_id (contexto)"
     domicilios ||--o{ domicilios_partes : "domicilio_id"
+    empresas ||--o{ personas_fisicas : "empresa_local_id"
     empresas ||--o| ficha_vigente : "derivada de bora_consolidacion"
     tipos_fuente ||--o{ vinculos : "tipo_fuente"
+    tipos_fuente ||--o{ empresas_nombres : "tipo_fuente"
+    tipos_fuente ||--o{ empresas_atributos : "tipo_fuente"
+    tipos_fuente ||--o{ domicilios_partes : "tipo_fuente"
 
     personas_fisicas {
         bigint persona_id PK
-        varchar cuit UK "parcial, no nulo"
+        varchar cuit UK "11 digitos, parcial, no nulo"
         bigint dni UK "parcial, no nulo"
         text nombre
         date fecha_nacimiento
         text identidad "documento | local"
         bigint empresa_local_id FK "solo si es local"
+        bool ambigua
+        text nombre_original
+        bigint dni_original
+        text cuit_original
+        text corregido_por
+        timestamptz corregido_en
+        timestamptz creado_en
     }
     empresas {
         bigint empresa_id PK
@@ -561,7 +587,7 @@ erDiagram
         text tipo_fuente FK
         text fuente_ref
         date desde
-        date hasta "EXCLUDE: sin superposicion"
+        date hasta "EXCLUDE por empresa; un solo abierto"
     }
     empresas_atributos {
         bigint empresa_atributo_id PK
@@ -571,23 +597,26 @@ erDiagram
         text tipo_fuente FK
         text fuente_ref
         date desde
-        date hasta
+        date hasta "EXCLUDE por empresa y atributo"
     }
     partes {
         bigint parte_id PK
         text tipo "fisica | juridica"
-        bigint persona_id FK "una de las dos"
-        bigint empresa_id FK "una de las dos"
+        bigint persona_id FK "UK, una de las dos"
+        bigint empresa_id FK "UK, una de las dos"
+        timestamptz creado_en
     }
     vinculos {
         bigint vinculo_id PK
         bigint parte_id FK
         bigint empresa_id FK
-        text rol "socio, gerente, director, presidente, sindico"
-        numeric cuotas
-        numeric porcentaje
+        text rol "texto libre: socio, gerente, director suplente..."
+        numeric cuotas "tenencia (socio)"
+        numeric porcentaje "0 a 100"
+        jsonb detalle
         text tipo_fuente FK
-        text fuente_ref
+        text fuente_ref "evento que abre el periodo"
+        text fuente_cierre_ref "evento que lo cierra"
         date desde
         date hasta "EXCLUDE por parte, empresa y rol"
     }
@@ -595,18 +624,22 @@ erDiagram
         bigint domicilio_id PK
         text domicilio_normalizado
         text domicilio_original
+        smallint normalizacion_version
         text hash UK "md5 generado"
         jsonb geocoding "JSON de la API, puede ser nulo"
+        timestamptz geocodificado_en "nulo si no hay geocoding"
+        timestamptz creado_en
     }
     domicilios_partes {
         bigint domicilio_parte_id PK
         bigint domicilio_id FK
         bigint parte_id FK
         text tipo_domicilio "sede, legal, fiscal, real, especial"
+        bigint empresa_id FK "empresa en cuyo contexto rige (especial)"
         text tipo_fuente FK
         text fuente_ref
         date desde
-        date hasta
+        date hasta "EXCLUDE por parte, tipo y empresa"
     }
     ficha_vigente {
         bigint empresa_id PK
@@ -616,19 +649,21 @@ erDiagram
     }
     tipos_fuente {
         text tipo_fuente PK "bora, rns, padron, manual"
+        text descripcion
     }
 </pre></div>
-<p><b>Schemas:</b> <code>personas</code> (personas_fisicas), <code>empresas</code> (empresas, razones_sociales, empresas_nombres, empresas_atributos, ficha_vigente, eventos, avisos y pedidos),
-<code>domicilios</code> (domicilios con su geocoding, domicilios_partes) y <code>partes</code> (partes, vinculos). <code>ficha_vigente</code> se conserva (la ficha sigue saliendo de <code>bora_consolidacion</code>, que no se toca); la razón social guardada en <code>empresa</code> pasa a una vista.</p>
+<p><b>Schemas:</b> <code>personas</code> (personas_fisicas), <code>empresas</code> (empresas, razones_sociales, empresas_nombres, empresas_atributos, tipos_fuente, ficha_vigente, eventos, avisos y pedidos),
+<code>domicilios</code> (domicilios con su geocoding, domicilios_partes) y <code>partes</code> (partes, vinculos). <code>ficha_vigente</code> se conserva (la ficha sigue saliendo de <code>bora_consolidacion</code>, que no se toca); la razón social guardada en <code>empresas</code> pasará a una vista.</p>
+<p><b>Reglas de las tablas con vigencia:</b> <code>hasta</code> vacío = vigente y <code>hasta</code> es exclusivo (ese día ya no rige); volver a ser socio son dos períodos; una persona puede ser socia y gerente a la vez (distinto <code>rol</code>); el domicilio especial lleva <code>empresa_id</code> porque rige en el contexto de una empresa. Una persona sin documento es <b>local</b> a su empresa (<code>identidad = 'local'</code>). La normalización de domicilios (<code>nucleo/domicilios.normalizar</code>) y la corrección de personas globales (<code>nucleo/personas.corregir</code>) siguen en stub.</p>
 
 <h2>Lo que el diagrama no dibuja</h2>
 <ul>
   <li><b>Persona y evento no tienen clave foránea entre sí</b>: los eventos guardan el <code>persona_id</code> dentro de <code>datos</code> (JSON), en las claves <code>persona</code>, <code>de</code>, <code>a</code> y <code>titulares[].persona</code>.</li>
   <li><b>Los logins son texto</b>, no claves foráneas (<code>alta_por</code>, <code>pedido_por</code>, <code>corregido_por</code>, <code>auditoria.login</code>): el historial sobrevive a cualquier cambio de usuarios. <code>auditoria</code> tampoco apunta a <code>empresa</code>, porque está en otro schema.</li>
   <li><b>Un aviso pertenece a una sola empresa</b> (<code>empresa_aviso.aviso_id_bora</code> es la clave primaria).</li>
-  <li><b>Correcciones:</b> en <code>evento</code> y <code>persona</code>, lo vigente está en <code>datos</code> / <code>nombre, dni, cuit</code> y lo del parseo en <code>datos_original</code> / <code>*_original</code>. Si <code>corregido_por</code> no es NULL, manda lo corregido y sobrevive a regenerar la empresa.</li>
-  <li><b>Reconstruible vs irreemplazable:</b> <code>ficha_vigente</code> se puede recalcular. Lo irreemplazable es <code>empresa</code>, <code>pedido</code>, los eventos y personas corregidos y <code>auditoria</code>.</li>
-  <li><b>Pendientes en el modelo:</b> <code>persona_doc</code> (identidad entre empresas) y <code>empresa_fusion</code> (origen, destino, aviso, fecha) todavía no existen; <code>empresa.fusionada_en</code> está pero no se usa.</li>
+  <li><b>Correcciones:</b> en <code>evento</code>, <code>persona</code> y <code>personas_fisicas</code>, lo vigente está en <code>datos</code> / <code>nombre, dni, cuit</code> y lo del parseo en <code>datos_original</code> / <code>*_original</code>. Si <code>corregido_por</code> no es NULL, manda lo corregido y sobrevive a regenerar la empresa.</li>
+  <li><b>Reconstruible vs irreemplazable:</b> <code>ficha_vigente</code> se puede recalcular. Lo irreemplazable es <code>empresas</code>, <code>pedido</code>, los eventos y personas corregidos y <code>auditoria</code>.</li>
+  <li><b>Pendientes en el modelo:</b> <code>empresa_fusion</code> (origen, destino, aviso, fecha) todavía no existe; <code>empresas.fusionada_en</code> está pero no se usa. La identidad entre empresas de una persona ya la resuelve <code>personas.personas_fisicas</code> (por DNI o CUIT).</li>
 </ul>
 </main>
 <script type="module">

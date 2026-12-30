@@ -27,15 +27,15 @@ class Aplicado:
 
 
 def _empresa(conn: Connection, resultado: dict[str, Any], usuario: str | None) -> int:
-    fila = conn.execute(text("select empresa_id from empresa where cuit = :c"), {"c": resultado["cuit"]}).first()
+    fila = conn.execute(text("select empresa_id from empresas where cuit = :c"), {"c": resultado["cuit"]}).first()
     if fila:
         conn.execute(
-            text("update empresa set razon_social = coalesce(razon_social, :r) where empresa_id = :e"),
+            text("update empresas set razon_social = coalesce(razon_social, :r) where empresa_id = :e"),
             {"r": resultado.get("razon_social") or None, "e": fila[0]},
         )
         return fila[0]
     return conn.execute(
-        text("insert into empresa (cuit, razon_social, origen, alta_por) values (:c, :r, 'alta_manual', :u) returning empresa_id"),
+        text("insert into empresas (cuit, razon_social, origen, alta_por) values (:c, :r, 'alta_manual', :u) returning empresa_id"),
         {"c": resultado["cuit"], "r": resultado.get("razon_social") or None, "u": usuario},
     ).scalar_one()
 

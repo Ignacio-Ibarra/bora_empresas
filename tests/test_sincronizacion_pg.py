@@ -51,7 +51,7 @@ def test_un_aviso_nuevo_sin_eventos_desactualiza_por_la_huella(conn, empresa):
 
 
 def test_sin_ficha_no_hay_nada_que_comparar(conn):
-    e = conn.execute(text("insert into empresa (razon_social, origen) values ('X SA', 'alta_manual') returning empresa_id")).scalar_one()
+    e = conn.execute(text("insert into empresas (razon_social, origen) values ('X SA', 'alta_manual') returning empresa_id")).scalar_one()
     assert sincronizacion.chequear(conn, e, []).estado == "sin_ficha"
     assert sincronizacion.registrar(conn, e, []).estado == "sin_ficha"
 

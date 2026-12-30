@@ -48,7 +48,7 @@ def crear_pedidos(conn: Connection, items: list[tuple[str, str | None]], usuario
             continue
         pid = conn.execute(
             text("insert into pedido (cuit, razon_social, tipo, pedido_por, empresa_id) values "
-                 "(cast(:c as varchar), :r, :t, :u, (select empresa_id from empresa where cuit = cast(:c as varchar))) returning pedido_id"),
+                 "(cast(:c as varchar), :r, :t, :u, (select empresa_id from empresas where cuit = cast(:c as varchar))) returning pedido_id"),
             {"c": cuit, "r": razon, "t": tipo, "u": usuario}).scalar_one()
         salida.append({"cuit": cuit, "pedido_id": pid, "nuevo": True})
     return salida

@@ -11,7 +11,7 @@ pytestmark = pytest.mark.pg
 
 def _empresa(conn, cuit="30700000018"):
     return conn.execute(
-        text("insert into empresa (cuit, razon_social, origen) values (:c, 'EMPRESA SINTETICA SA', 'alta_manual') returning empresa_id"),
+        text("insert into empresas (cuit, razon_social, origen) values (:c, 'EMPRESA SINTETICA SA', 'alta_manual') returning empresa_id"),
         {"c": cuit},
     ).scalar_one()
 

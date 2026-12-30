@@ -144,7 +144,7 @@ def test_la_razon_social_sigue_a_la_denominacion_vigente(conn, empresa):
     nuevas = copy.deepcopy(AVISOS)
     nuevas[1][3]["actos"][0]["denominacion_cambio"] = {"denominacion_anterior": RAZON_SOCIAL, "denominacion_nueva": "NOMBRE NUEVO SRL"}
     consolidar_y_guardar(conn, empresa, [AvisoParseado(a, f, t, p, f"d-{a}") for a, f, t, p in nuevas])
-    assert conn.execute(text("select razon_social from empresa where empresa_id = :e"), {"e": empresa}).scalar_one() == "NOMBRE NUEVO SRL"
+    assert conn.execute(text("select razon_social from empresas where empresa_id = :e"), {"e": empresa}).scalar_one() == "NOMBRE NUEVO SRL"
     assert f"Denominación: NOMBRE NUEVO SRL (antes: {RAZON_SOCIAL})" in _texto(conn, empresa)
 
 

@@ -15,7 +15,7 @@ def listar_empresas(conn: Connection, buscar: str | None = None) -> list[dict]:
             select e.empresa_id, e.cuit, e.razon_social, e.tipo_sociedad, e.origen, e.alta_en,
                    (select count(*) from empresa_aviso a where a.empresa_id = e.empresa_id) as avisos,
                    f.avisos_usados, f.avisos_total, f.calculada_en
-            from empresa e left join ficha_vigente f using (empresa_id)
+            from empresas e left join ficha_vigente f using (empresa_id)
             {filtro}
             order by e.empresa_id desc limit 200
             """
@@ -27,7 +27,7 @@ def listar_empresas(conn: Connection, buscar: str | None = None) -> list[dict]:
 
 def obtener_empresa(conn: Connection, empresa_id: int, ver_documentos: bool = False) -> dict | None:
     """Todo lo de la empresa para la ficha. Sin `ver_documentos` los DNI y CUIT salen enmascarados desde acá (no solo en el HTML)."""
-    fila = conn.execute(text("select * from empresa where empresa_id = :e"), {"e": empresa_id}).mappings().first()
+    fila = conn.execute(text("select * from empresas where empresa_id = :e"), {"e": empresa_id}).mappings().first()
     if fila is None:
         return None
     ficha = conn.execute(text("select * from ficha_vigente where empresa_id = :e"), {"e": empresa_id}).mappings().first()
