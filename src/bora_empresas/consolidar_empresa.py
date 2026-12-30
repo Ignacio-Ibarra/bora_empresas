@@ -245,6 +245,8 @@ def consolidar_y_guardar(conn: Connection, empresa_id: int, avisos: list[AvisoPa
     """Consolida y guarda eventos, personas y ficha. Todo o nada: si algo falla, queda lo que había.
 
     La escritura va en un SAVEPOINT: quien llama decide cuándo confirmar la transacción de afuera."""
+    from bora_empresas.nucleo.proyeccion import proyectar_empresa     # acá y no arriba: nucleo.personas importa correcciones, que importa este módulo
+
     _validar_entrada(conn, empresa_id, avisos)
     con_modelo = [a for a in avisos if a.tipo in TIPOS_CON_MODELO]
     constituciones = [_dict_de(a, "parsed") for a in con_modelo if a.tipo == "constitucion"]
@@ -266,10 +268,11 @@ def consolidar_y_guardar(conn: Connection, empresa_id: int, avisos: list[AvisoPa
         desde_base = estado_mod.registro_desde_base(conn, empresa_id)
         desde_base.advertencias = list(registro.advertencias)
         estado = reproducir(desde_base)
-        guardar_ficha(conn, empresa_id, estado, len(usados), total, huella_de_entrada(avisos), todas)
         denominacion = estado.datos.get("denominacion", {}).get("valor")
         if denominacion:                                    # el nombre de la empresa sigue a su denominación vigente
             conn.execute(text("update empresas set razon_social = :r where empresa_id = :e"), {"r": denominacion, "e": empresa_id})
+        todas += proyectar_empresa(conn, empresa_id)        # nombres, vínculos y atributos con vigencia (tablas derivadas del núcleo)
+        guardar_ficha(conn, empresa_id, estado, len(usados), total, huella_de_entrada(avisos), todas)
     return ResultadoConsolidacion(
         avisos_usados=len(usados), avisos_total=total, eventos=n_eventos, personas=len(desde_base.personas),
         advertencias=todas, estado=estado,

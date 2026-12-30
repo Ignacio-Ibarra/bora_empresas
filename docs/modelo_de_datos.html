@@ -520,8 +520,8 @@ erDiagram
 Los <i>grupos de avisos</i> (<code>sources/grupos.py</code>) no tienen tabla: se calculan.</p>
 
 <h2>Modelo objetivo del núcleo (rama <code>modelo-nucleo</code>)</h2>
-<p>Propuesta aprobada el 29/12/2026. <b>Estructura implementada (migraciones 0007 a 0012, pasos 1 a 5, aplicadas en <code>bora_dev</code>)</b>; las tablas todavía se llenan solo con lo que migró la 0009 y la 0010. Falta lo que las puebla (paso 6) y retirar <code>persona</code> (paso 7). Plan y estado en <a href="plan_nucleo.md">plan_nucleo.md</a>.
-Los vínculos, domicilios, nombres y atributos son <b>períodos</b> (<code>desde</code>/<code>hasta</code>, vacío = vigente, <code>hasta</code> exclusivo) y serán <b>derivados</b> de los eventos al consolidar. Los eventos siguen siendo la fuente de verdad.
+<p>Propuesta aprobada el 29/12/2026. <b>Estructura implementada (migraciones 0007 a 0012, pasos 1 a 5, aplicadas en <code>bora_dev</code>)</b>; los vínculos, nombres y atributos se llenan al consolidar (paso 6, sin domicilios todavía). Falta retirar <code>persona</code> (paso 7). Plan y estado en <a href="plan_nucleo.md">plan_nucleo.md</a>.
+Los vínculos, domicilios, nombres y atributos son <b>períodos</b> (<code>desde</code>/<code>hasta</code>, vacío = vigente, <code>hasta</code> exclusivo) y son <b>derivados</b> de los eventos al consolidar (<code>nucleo/proyeccion.py</code>: se pide el estado a cada fecha efectiva y se comparan estados consecutivos). Los eventos siguen siendo la fuente de verdad.
 Cada tabla con vigencia lleva <code>tipo_fuente</code> (clave a <code>tipos_fuente</code>) y <code>fuente_ref</code>, y una restricción <code>EXCLUDE</code> impide períodos superpuestos.</p>
 
 <table>
@@ -531,7 +531,7 @@ Cada tabla con vigencia lleva <code>tipo_fuente</code> (clave a <code>tipos_fuen
   <tr><td>3</td><td>0009</td><td><code>personas.personas_fisicas</code> + backfill desde <code>persona</code></td><td>hecho</td></tr>
   <tr><td>4</td><td>0010</td><td>Renombre <code>empresa</code> → <code>empresas</code>, <code>razones_sociales</code>, <code>empresas_nombres</code>, <code>empresas_atributos</code> + backfill</td><td>hecho</td></tr>
   <tr><td>5</td><td>0011, 0012</td><td><code>partes.partes</code>, <code>partes.vinculos</code>, <code>domicilios.domicilios_partes</code></td><td>hecho</td></tr>
-  <tr><td>6</td><td>(sin migración)</td><td>Proyección desde <code>bora_consolidacion</code> (<code>nucleo/proyeccion.py</code>)</td><td>pendiente</td></tr>
+  <tr><td>6</td><td>(sin migración)</td><td>Proyección desde <code>bora_consolidacion</code> (<code>nucleo/proyeccion.py</code>): vínculos, nombres y atributos al consolidar</td><td>hecho, sin domicilios</td></tr>
   <tr><td>7</td><td>0013</td><td>Retirar <code>persona</code>, vistas de conveniencia (<code>ficha_vigente</code> se conserva)</td><td>pendiente (stub)</td></tr>
 </table>
 <br>
